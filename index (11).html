@@ -1,0 +1,2631 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDA 6.3 Manager — P5 · P6 · P7</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<style>
+/* ============================================================================
+   VDA 6.3 MANAGER — sistema de auditorias de processo (P5·P6·P7)
+   Temas via variáveis CSS; layout com navegação lateral fixa.
+   ============================================================================ */
+:root{
+  --bg:#eef1f6; --panel:#ffffff; --panel2:#f7f9fc;
+  --text:#1b2531; --muted:#5c6b7d;
+  --border:#d6dde7; --border2:#e4e9f1;
+  --accent:#1f5aa8; --accent2:#17498c; --accent-soft:#e8f0fb;
+  --good:#1e8e5a; --good-bg:#e2f4eb;
+  --warn:#b7791f; --warn-bg:#fdf3df;
+  --bad:#c0392b; --bad-bg:#fbe9e6;
+  --na:#7c8798; --na-bg:#eceff3;
+  /* cores das NOTAS conforme referência visual:
+     10 verde escuro · 8 verde claro · 6 âmbar · 4 vermelho vivo · 0 vermelho escuro · N/A cinza */
+  --sc10:#2f9e44; --sc8:#5cb85c; --sc6:#f0a12b; --sc4:#f44336; --sc0:#d32f2f; --scNA:#6c757d;
+  --shadow:0 1px 3px rgba(16,24,40,.08),0 4px 14px rgba(16,24,40,.06);
+  --radius:10px;
+}
+[data-theme="dark"]{
+  --bg:#0f141b; --panel:#171f29; --panel2:#1d2632;
+  --text:#e7edf4; --muted:#98a6b8;
+  --border:#2a3543; --border2:#253041;
+  --accent:#5b9bd5; --accent2:#7fb3e3; --accent-soft:#1c2a3d;
+  --good:#39c47f; --good-bg:#16302a;
+  --warn:#e2a63d; --warn-bg:#332a16;
+  --bad:#e5534b; --bad-bg:#3a1f1e;
+  --na:#8a97a8; --na-bg:#232c38;
+  --shadow:0 1px 3px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  font-size:15px;line-height:1.45;-webkit-text-size-adjust:100%}
+button{font-family:inherit}
+
+/* ---------- layout com abas laterais ---------- */
+.layout{display:flex;min-height:100vh}
+.sidebar{
+  width:236px;flex:0 0 236px;background:var(--panel);
+  border-right:1px solid var(--border);position:sticky;top:0;height:100vh;
+  display:flex;flex-direction:column;z-index:50;
+}
+.sb-brand{padding:16px 16px 12px;border-bottom:1px solid var(--border)}
+.sb-brand .t{font-weight:800;font-size:15px;letter-spacing:.2px}
+.sb-brand .t b{color:var(--accent)}
+.sb-brand .s{font-size:11px;color:var(--muted);margin-top:2px}
+.sb-nav{padding:10px 10px;display:flex;flex-direction:column;gap:4px;flex:1;overflow-y:auto}
+.sb-item{
+  display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  border:none;background:transparent;color:var(--muted);
+  padding:10px 12px;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.sb-item:hover{background:var(--panel2);color:var(--text)}
+.sb-item.active{background:var(--accent-soft);color:var(--accent)}
+.sb-item .ico{font-size:15px;width:20px;text-align:center}
+.sb-item .count{
+  margin-left:auto;font-size:11px;background:var(--na-bg);color:var(--na);
+  border-radius:10px;padding:1px 8px;font-weight:700;
+}
+.sb-foot{padding:12px 14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.sb-foot .save{font-size:11px;color:var(--muted);flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.sb-foot .dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block;margin-right:5px}
+.sb-foot.saving .dot{background:var(--warn)}
+.cloud-line{font-size:10.3px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cloud-line.ok{color:var(--good)}
+.cloud-line.err{color:var(--bad)}
+
+main{flex:1;min-width:0;padding:18px clamp(12px,2.6vw,26px) 46px}
+.view{display:none}
+.view.active{display:block}
+.mobile-topbar{display:none}
+
+/* ---------- componentes base ---------- */
+.section-title{display:flex;align-items:center;gap:10px;font-size:clamp(14px,2vw,17px);font-weight:700;margin:0 0 12px;flex-wrap:wrap}
+.section-title::before{content:"";width:5px;height:20px;border-radius:3px;background:var(--accent);flex:0 0 5px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.btn{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;
+  padding:7px 13px;font-size:13px;font-weight:550;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+  transition:background .15s,border-color .15s}
+.btn:hover{background:var(--panel2);border-color:var(--accent)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent2);border-color:var(--accent2)}
+.btn-danger{color:var(--bad);border-color:var(--bad)}
+.btn-danger:hover{background:var(--bad-bg)}
+.btn-sm{padding:4px 9px;font-size:12px;border-radius:7px}
+.btn-icon{padding:3px 7px;font-size:13px}
+select,input[type="text"],input[type="date"],textarea{
+  width:100%;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);
+  padding:7px 10px;font-size:14px}
+select:focus,input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+textarea{resize:vertical;min-height:52px;line-height:1.4}
+label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;letter-spacing:.2px}
+.hint{font-size:12px;color:var(--muted)}
+.hidden{display:none!important}
+
+/* ---------- central: filtros e tabela ---------- */
+.toolbar{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:16px}
+.toolbar .search-box{flex:1 1 220px;min-width:180px;position:relative}
+.toolbar .search-box input{padding-left:32px}
+.toolbar .search-box::before{content:"🔍";position:absolute;left:9px;top:7px;font-size:13px;opacity:.65}
+.filter-select{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-weight:600}
+.filter-select select{width:auto;min-width:110px;padding:6px 8px;font-size:13px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;width:100%;border-top:1px dashed var(--border);padding-top:11px;margin-top:2px}
+.actions .spacer{flex:1}
+.tbl-wrap{overflow-x:auto;border-radius:var(--radius)}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel);min-width:860px}
+table.tbl th,table.tbl td{border-bottom:1px solid var(--border2);padding:9px 12px;text-align:left;vertical-align:middle}
+table.tbl th{background:var(--panel2);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);white-space:nowrap}
+table.tbl tbody tr:hover{background:var(--panel2)}
+table.tbl td .row-actions{display:flex;gap:4px;white-space:nowrap}
+.empty-state{padding:38px 20px;text-align:center;color:var(--muted);font-size:13.5px}
+.empty-state .big{font-size:30px;margin-bottom:8px}
+
+/* badges */
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:23px;padding:0 8px;
+  border-radius:12px;font-size:12px;font-weight:750;color:#fff;letter-spacing:.3px}
+.b-A{background:var(--good)} .b-B{background:var(--warn)} .b-C{background:var(--bad)} .b-none{background:var(--na)}
+.tag{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px}
+.tag-reb{background:var(--bad-bg);color:var(--bad)}
+.tag-ok{background:var(--good-bg);color:var(--good)}
+.tag-warn{background:var(--warn-bg);color:var(--warn)}
+.tag-red{background:var(--bad-bg);color:var(--bad)}
+.score-badge{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 8px;
+  border-radius:12px;font-size:12.5px;font-weight:750;color:#fff}
+.sb-10{background:var(--sc10)} .sb-8{background:var(--sc8)} .sb-6{background:var(--sc6)}
+.sb-4{background:var(--sc4)} .sb-0{background:var(--sc0)} .sb-NA{background:var(--scNA)}
+.star{color:var(--warn);font-size:15px;cursor:help}
+
+/* ---------- execução ---------- */
+.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px 16px;padding:16px}
+.stations-bar{padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.station-chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:18px;
+  background:var(--panel2);padding:5px 6px 5px 13px;font-size:12.5px;font-weight:650}
+.station-chip button{border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;padding:2px 4px;border-radius:5px}
+.station-chip button:hover{color:var(--accent);background:var(--accent-soft)}
+.station-chip button.st-del:hover{color:var(--bad);background:var(--bad-bg)}
+.station-block{margin-bottom:18px}
+.station-head{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  padding:11px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:var(--shadow)}
+.station-head h3{margin:0;font-size:14.5px;flex:1 1 auto}
+.sub-head{background:var(--panel2);border:1px solid var(--border);border-top:none;padding:7px 16px;
+  font-size:12.3px;font-weight:700;color:var(--accent);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.q-card{background:var(--panel);border:1px solid var(--border);border-top:none;padding:13px 16px 14px;border-left:4px solid var(--scNA)}
+.q-card.sc-10{border-left-color:var(--sc10)}
+.q-card.sc-8{border-left-color:var(--sc8)}
+.q-card.sc-6{border-left-color:var(--sc6)}
+.q-card.sc-4{border-left-color:var(--sc4)}
+.q-card.sc-0{border-left-color:var(--sc0)}
+.q-card.sc-NA{border-left-color:var(--scNA)}
+.q-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}
+.q-code{font-weight:750;font-size:13.5px;color:var(--accent);white-space:nowrap}
+.q-head .score-badge{margin-left:auto}
+.star-toggle{border:1px solid var(--border);background:var(--panel2);border-radius:8px;padding:3px 9px;
+  font-size:14px;cursor:pointer;color:var(--muted);line-height:1}
+.star-toggle.on{background:var(--warn-bg);border-color:var(--warn);color:var(--warn);font-weight:800}
+.q-text{font-size:14px;font-weight:600;margin:0 0 8px}
+.q-card details{margin-bottom:10px}
+.q-card details summary{cursor:pointer;font-size:12.5px;color:var(--muted);font-weight:650;user-select:none}
+.q-card details summary:hover{color:var(--accent)}
+.q-card details ul{margin:7px 0 2px;padding-left:20px;font-size:12.8px;color:var(--muted)}
+.q-card details li{margin:2.5px 0}
+.seg{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:11px}
+.seg .seg-label{font-size:12px;color:var(--muted);font-weight:650;align-self:center}
+/* botões de nota SEMPRE coloridos — escala visual de referência (10/8/6/4/0/N/A) */
+.seg button{border:1.5px solid transparent;color:#fff;border-radius:8px;
+  padding:6px 0;min-width:46px;font-size:14px;font-weight:750;cursor:pointer;transition:all .12s;
+  text-shadow:0 1px 1px rgba(0,0,0,.18)}
+.seg button[data-score="10"]{background:var(--sc10)}
+.seg button[data-score="8"]{background:var(--sc8)}
+.seg button[data-score="6"]{background:var(--sc6)}
+.seg button[data-score="4"]{background:var(--sc4)}
+.seg button[data-score="0"]{background:var(--sc0)}
+.seg button[data-score="NA"]{background:var(--scNA)}
+.seg button:hover{filter:brightness(1.12)}
+/* nota escolhida: anel na própria cor da nota + leve aumento */
+.seg button.sel-10{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--sc10);transform:scale(1.05)}
+.seg button.sel-8{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--sc8);transform:scale(1.05)}
+.seg button.sel-6{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--sc6);transform:scale(1.05)}
+.seg button.sel-4{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--sc4);transform:scale(1.05)}
+.seg button.sel-0{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--sc0);transform:scale(1.05)}
+.seg button.sel-NA{box-shadow:0 0 0 2px var(--panel),0 0 0 4.5px var(--scNA);transform:scale(1.05)}
+.q-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px}
+.q-grid .field.full{grid-column:1/-1}
+@media (max-width:680px){.q-grid{grid-template-columns:1fr}}
+
+/* ---------- dashboard ---------- */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);
+  padding:14px 16px;position:relative;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--na)}
+.kpi.ok::before{background:var(--good)} .kpi.mid::before{background:var(--warn)} .kpi.low::before{background:var(--bad)}
+.k-label{font-size:12px;font-weight:650;color:var(--muted);letter-spacing:.3px;text-transform:uppercase}
+.k-value{font-size:clamp(22px,3.4vw,30px);font-weight:750;margin-top:2px;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.k-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+.class-badge{font-size:clamp(22px,3vw,30px);font-weight:800;line-height:1;border-radius:10px;padding:6px 15px;color:#fff;display:inline-flex}
+.class-A{background:var(--good)} .class-B{background:var(--warn)} .class-C{background:var(--bad)} .class-none{background:var(--na)}
+.progress{height:8px;background:var(--na-bg);border-radius:6px;overflow:hidden;margin-top:7px}
+.progress i{display:block;height:100%;background:var(--accent);border-radius:6px}
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.chart-grid > .panel{min-width:0}
+.filter-select{min-width:0;max-width:100%}
+.filter-select select{max-width:min(420px,62vw)}
+.filter-select input[type="date"]{width:auto;flex:1 1 100px;min-width:88px;max-width:160px}
+@media (max-width:1020px){.chart-grid{grid-template-columns:1fr}}
+.chart-wrap{padding:14px 16px}
+.chart-wrap h3{margin:0 0 10px;font-size:14px}
+.chart-wrap canvas{width:100%;height:300px;display:block}
+.chart-wrap canvas.tall{height:330px}
+.alert-box{border:1px solid var(--bad);background:var(--bad-bg);border-radius:var(--radius);padding:12px 16px;margin-bottom:14px;font-size:13.5px}
+.alert-box.warn{border-color:var(--warn);background:var(--warn-bg)}
+.alert-box h3{margin:0 0 6px;font-size:14px;color:var(--bad);display:flex;align-items:center;gap:8px}
+.alert-box.warn h3{color:var(--warn)}
+.alert-box ul{margin:6px 0 0;padding-left:20px}
+.alert-box li{margin:3px 0}
+
+/* ---------- plano de ação ---------- */
+table.act-tbl{min-width:980px}
+table.act-tbl select,table.act-tbl input{padding:5px 7px;font-size:12.5px;width:auto;min-width:120px}
+table.act-tbl textarea{min-height:40px;font-size:12.5px}
+table.act-tbl .nc-cell{max-width:280px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--border);background:var(--panel);color:var(--muted);border-radius:16px;
+  padding:4px 13px;font-size:12.5px;font-weight:650;cursor:pointer;transition:all .12s}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ---------- modais ---------- */
+.modal-overlay{position:fixed;inset:0;background:rgba(10,16,24,.55);display:none;align-items:center;justify-content:center;z-index:100;padding:16px}
+.modal-overlay.open{display:flex}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);
+  width:min(720px,100%);max-height:88vh;overflow:auto;padding:18px 20px}
+.modal h3{margin:0 0 4px;font-size:16px}
+.modal .m-sub{font-size:12.5px;color:var(--muted);margin-bottom:14px}
+.modal .m-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.cmp-tbl td .delta-up{color:var(--good);font-weight:700}
+.cmp-tbl td .delta-down{color:var(--bad);font-weight:700}
+.cmp-tbl td .delta-flat{color:var(--muted)}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);
+  background:var(--text);color:var(--bg);padding:9px 18px;border-radius:9px;font-size:13px;font-weight:600;
+  opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:120;max-width:90vw}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- rodapé metodológico ---------- */
+.footnote{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  padding:13px 16px;font-size:12.3px;color:var(--muted);margin-top:18px}
+.footnote strong{color:var(--text)}
+
+/* ============================================================================
+   RELATÓRIO A4 (@media print) — somente #printArea é impresso
+   ============================================================================ */
+#printArea{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff!important;color:#000!important;font-size:10.2pt}
+  body > *:not(#printArea){display:none!important}
+  #printArea{display:block!important}
+  #printArea h1{font-size:15pt;margin:0 0 1.5mm}
+  #printArea h2{font-size:11.5pt;margin:5mm 0 2mm;border-bottom:1.2pt solid #000;padding-bottom:1mm;break-after:avoid}
+  .pr-badges{display:flex;gap:4mm;margin:2mm 0 3mm;flex-wrap:wrap}
+  .pr-badge{border:1pt solid #000;border-radius:3mm;padding:1mm 4mm;font-size:9.5pt;font-weight:700}
+  .pr-badge.clsA{background:#dcefe3}.pr-badge.clsB{background:#fdf3df}.pr-badge.clsC{background:#fbe9e6}
+  .pr-badge.reb{background:#fbe9e6;color:#b00;border-color:#b00}
+  table.pr-tbl{width:100%;border-collapse:collapse;font-size:9.2pt;margin-top:1.5mm}
+  table.pr-tbl th,table.pr-tbl td{border:0.6pt solid #444;padding:1.4mm 2mm;text-align:left;vertical-align:top}
+  table.pr-tbl th{background:#e8e8e8;font-weight:700}
+  table.pr-tbl tr{break-inside:avoid}
+  .pr-total td{font-weight:800;background:#f0f0f0}
+  .pr-card{break-inside:avoid;border:0.8pt solid #444;border-radius:2mm;padding:2.5mm 3mm;margin:2.5mm 0}
+  .pr-alert{border:1pt solid #b00;background:#fdf0ef;padding:2.5mm 3mm;margin:2.5mm 0;font-size:9.5pt;break-inside:avoid}
+  .pr-alert h3{margin:0 0 1.5mm;font-size:10.5pt;color:#b00}
+  .pr-alert ul{margin:1mm 0 0;padding-left:5mm}
+  .pr-chart{break-inside:avoid;margin:2.5mm 0}
+  .pr-chart img{width:100%;max-height:88mm;object-fit:contain}
+  .pr-chart .cap{font-size:9pt;font-weight:700;margin-bottom:1mm}
+  .pr-nosc{color:#b00;font-weight:700}
+  .pr-sign{display:flex;gap:8mm;margin-top:9mm;break-inside:avoid}
+  .pr-sign .sig-box{flex:1;border-top:1pt solid #000;padding-top:2mm;text-align:center;font-size:9.3pt}
+  .pr-sign .sig-name{min-height:6.5mm;font-weight:700}
+  .pr-foot{margin-top:5mm;font-size:8pt;color:#333}
+}
+
+/* ---------- responsividade ---------- */
+@media (max-width:900px){
+  .sidebar{position:fixed;left:-250px;transition:left .25s ease;box-shadow:0 0 30px rgba(0,0,0,.35)}
+  .sidebar.open{left:0}
+  .mobile-topbar{display:flex;align-items:center;gap:10px;padding:8px 4px 14px}
+  .mobile-topbar .hamb{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:7px 11px;font-size:15px;cursor:pointer}
+  .mobile-topbar .mt-title{font-weight:750;font-size:14px}
+  #sbBackdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:55;display:none}
+  #sbBackdrop.show{display:block}
+}
+@media (max-width:680px){
+  .meta-grid{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .toolbar{padding:11px 12px}
+  .filter-select select{min-width:96px}
+  .chart-wrap canvas{height:260px}
+}
+@media (max-width:480px){
+  .mobile-topbar .mt-title{font-size:13px}
+  .actions .btn{flex:1 1 auto;justify-content:center}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- ================= NAVEGAÇÃO LATERAL (abas) ================= -->
+  <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+    <div class="sb-brand">
+      <div class="t"><b>VDA</b> 6.3 Manager</div>
+      <div class="s">Auditorias de processo P5 · P6 · P7</div>
+    </div>
+    <nav class="sb-nav">
+      <button class="sb-item active" data-view="central"><span class="ico">🗂</span> Central de Auditorias <span class="count" id="sbCountAudits">0</span></button>
+      <button class="sb-item" data-view="exec"><span class="ico">📋</span> Execução da Auditoria</button>
+      <button class="sb-item" data-view="dash"><span class="ico">📊</span> Dashboard &amp; KPIs</button>
+      <button class="sb-item" data-view="acoes"><span class="ico">✅</span> Plano de Ação <span class="count" id="sbCountActions">0</span></button>
+    </nav>
+    <div class="sb-foot" id="saveIndic">
+      <span class="save">
+        <span><span class="dot"></span><span id="saveIndicTxt">Salvo</span></span>
+        <span class="cloud-line" id="cloudIndicTxt">Nuvem: conectando…</span>
+      </span>
+      <button class="btn btn-sm" id="btnCloudSync" title="Sincronizar agora com o Firebase (Firestore)">☁</button>
+      <button class="btn btn-sm" id="btnTheme" title="Alternar tema claro/escuro">🌙</button>
+    </div>
+  </aside>
+  <div id="sbBackdrop"></div>
+
+  <main>
+    <div class="mobile-topbar">
+      <button class="hamb" id="btnHamb" aria-label="Abrir menu">☰</button>
+      <span class="mt-title" id="mtTitle">Central de Auditorias</span>
+    </div>
+
+    <!-- ================= VISÃO 1: CENTRAL DE AUDITORIAS ================= -->
+    <section id="view-central" class="view active">
+      <h2 class="section-title">Central de Auditorias — consulta e histórico</h2>
+      <div class="toolbar">
+        <div class="search-box"><input type="text" id="cSearch" placeholder="Buscar por empresa/planta, CNPJ/código, produto/linha ou auditor…"></div>
+        <div class="filter-select"><span>Classificação:</span>
+          <select id="cCls">
+            <option value="all">Todas</option>
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="C">C</option>
+            <option value="reb">Rebaixada</option>
+          </select>
+        </div>
+        <div class="filter-select"><span>Status:</span>
+          <select id="cStatus">
+            <option value="all">Todos</option>
+            <option>Planejada</option>
+            <option>Em andamento</option>
+            <option>Concluída</option>
+            <option>Encerrada</option>
+          </select>
+        </div>
+        <div class="filter-select"><span>De:</span><input type="date" id="cFrom" style="width:auto">
+          <span>Até:</span><input type="date" id="cTo" style="width:auto"></div>
+        <div class="actions">
+          <button class="btn btn-primary" id="btnNewAudit">＋ Nova Auditoria</button>
+          <button class="btn" id="btnImportDb" title="Importar base completa (JSON) ou auditoria individual">⬆ Importar JSON</button>
+          <input type="file" id="fileImportDb" accept=".json,application/json" style="display:none">
+          <button class="btn" id="btnExportDb" title="Exportar todas as auditorias (backup)">⬇ Exportar base (JSON)</button>
+          <button class="btn" id="btnExportList" title="Planilha com todas as auditorias (separador ; e vírgula decimal)">📊 Exportar lista CSV</button>
+        </div>
+      </div>
+      <div class="panel tbl-wrap" id="centralTableWrap"></div>
+      <footer class="footnote" id="centralFoot"></footer>
+    </section>
+
+    <!-- ================= VISÃO 2: EXECUÇÃO DA AUDITORIA ================= -->
+    <section id="view-exec" class="view">
+      <h2 class="section-title">Execução da Auditoria <span class="tag" id="execAuditTag">—</span></h2>
+      <div id="execEmpty" class="panel empty-state hidden">
+        <div class="big">📋</div>
+        Nenhuma auditoria selecionada.<br><br>
+        <button class="btn btn-primary" id="btnNewAudit2">＋ Criar nova auditoria</button>
+        ou abra uma auditoria na <strong>Central de Auditorias</strong>.
+      </div>
+      <div id="execRoot">
+        <div class="panel meta-grid" id="execMeta"><!-- campos do cabeçalho via JS --></div>
+        <div class="panel stations-bar" id="execStations"></div>
+        <div class="toolbar" id="execFilters">
+          <div class="search-box"><input type="text" id="eSearch" placeholder="Busca por código, palavra-chave, evidência, NC…"></div>
+          <div class="filter-select"><span>Elemento:</span><select id="eElem">
+            <option value="ALL">Todos</option><option value="P5">P5</option>
+            <option value="P6.1">P6.1</option><option value="P6.2">P6.2</option><option value="P6.3">P6.3</option>
+            <option value="P6.4">P6.4</option><option value="P6.5">P6.5</option><option value="P6.6">P6.6</option>
+            <option value="P7">P7</option></select></div>
+          <div class="filter-select"><span>Status:</span><select id="eFill">
+            <option value="all">Todas</option><option value="pend">Pendentes</option><option value="aval">Avaliadas</option></select></div>
+          <div class="filter-select"><span>Nota:</span><select id="eScore">
+            <option value="all">Todas</option><option value="le4">≤ 4</option><option value="6">6</option>
+            <option value="8">8</option><option value="10">10</option><option value="na">N/A</option></select></div>
+          <span class="hint" style="flex:1;text-align:right" id="eProgress"></span>
+          <div class="actions">
+            <button class="btn btn-primary" id="btnSaveAudit" title="Salvar esta auditoria no navegador (localStorage)">💾 Salvar Auditoria</button>
+            <span class="format-sel hint">Decimal:
+              <select id="selDecimal" style="width:auto;padding:4px 8px">
+                <option value="0">0%</option><option value="0,0">0,0%</option><option value="0,00">0,00%</option>
+              </select>
+            </span>
+            <button class="btn" id="btnExportAudit" title="Exportar esta auditoria (JSON)">⬇ JSON</button>
+            <button class="btn" id="btnExportAuditCsv" title="Planilha detalhada desta auditoria">📊 CSV</button>
+            <span class="spacer"></span>
+            <label class="hint" style="display:flex;align-items:center;gap:6px;margin:0">
+              <input type="checkbox" id="chkFullChecklist" style="width:auto"> Incluir checklist completo no PDF
+            </label>
+            <button class="btn btn-primary" id="btnPrint">🖨 Relatório PDF</button>
+          </div>
+        </div>
+        <div id="questionsRoot"></div>
+        <footer class="footnote" id="execFoot"></footer>
+      </div>
+    </section>
+
+    <!-- ================= VISÃO 3: DASHBOARD & KPIs ================= -->
+    <section id="view-dash" class="view">
+      <h2 class="section-title">Dashboard Executivo &amp; KPIs</h2>
+      <div class="toolbar" style="margin-bottom:14px">
+        <div class="filter-select"><span>Auditoria:</span><select id="dAuditSel" style="min-width:260px"></select></div>
+        <span class="spacer"></span>
+        <span class="hint" id="dScopeNote"></span>
+      </div>
+      <div id="dashEmpty" class="panel empty-state hidden">
+        <div class="big">📊</div> Nenhuma auditoria com dados avaliados ainda.<br>Preencha notas na Execução da Auditoria para ver os KPIs.
+      </div>
+      <div id="dashRoot">
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <div id="dashAlert"></div>
+        <div class="chart-grid">
+          <div class="panel chart-wrap">
+            <h3>Grau de atendimento por elemento — linhas de referência 70 / 80 / 90%</h3>
+            <canvas id="chartElems"></canvas>
+          </div>
+          <div class="panel chart-wrap">
+            <h3>Distribuição das notas</h3>
+            <canvas id="chartDist"></canvas>
+          </div>
+          <div class="panel chart-wrap">
+            <h3>Comparativo de estações (radar — P6.1 a P6.6)</h3>
+            <canvas id="chartRadar" class="tall"></canvas>
+          </div>
+          <div class="panel chart-wrap">
+            <h3>Evolução histórica entre auditorias</h3>
+            <canvas id="chartEvo" class="tall"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= VISÃO 4: PLANO DE AÇÃO ================= -->
+    <section id="view-acoes" class="view">
+      <h2 class="section-title">Plano de Ação / Não Conformidades</h2>
+      <div class="toolbar" id="acoesFilters">
+        <div class="filter-select"><span>Auditoria:</span><select id="aAuditSel" style="min-width:240px"></select></div>
+        <div class="chips" id="aChips"></div>
+        <span class="hint" style="flex:1;text-align:right" id="aSummary"></span>
+      </div>
+      <div class="panel tbl-wrap" id="acoesTableWrap"></div>
+      <footer class="footnote">Critérios de inclusão: nota ≤ 6, questão especial ★ com nota &lt; 10, ou NC registrada. Status “Atrasada” é calculado quando o prazo venceu e a ação não está “Concluída”. Edite status, responsável e prazo diretamente na tabela.</footer>
+    </section>
+  </main>
+</div>
+
+<!-- ================= MODAIS ================= -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true"></div>
+</div>
+
+<!-- ================= RELATÓRIO A4 (via JS) ================= -->
+<div id="printArea" aria-hidden="true"></div>
+
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+/* ============================================================================
+   BANCO DE QUESTÕES VDA 6.3 — P5 (5.1–5.7) · P6 (6.1.1–6.6.4) · P7 (7.1–7.5)
+   ----------------------------------------------------------------------------
+   - Estrutura e códigos conforme o catálogo de perguntas VDA 6.3 aplicável ao
+     processo de série; tradução/adaptação livre PT-BR — o volume oficial VDA é
+     a referência normativa (nota declarada no rodapé da aplicação).
+   - ps:true  → avaliada POR ESTAÇÃO (todo o elemento P6, conforme fluxo real);
+     P5 e P7 são avaliados uma vez por auditoria.
+   - star:true → questão especial (★) por padrão; o auditor pode ALTERNAR o
+     asterisco em cada questão durante a auditoria (toggle no cartão).
+   - P5/P7: notas 10·8·6·4·0·N/A; P6 repetido por estação.
+   ============================================================================ */
+
+const ELEMENT_TITLES = {
+  P5: "P5 — Gerenciamento de Fornecedores",
+  P6: "P6 — Análise do Processo de Produção",
+  P7: "P7 — Atendimento ao Cliente / Satisfação / Serviço"
+};
+const SUB_TITLES = {
+  "P6.1": "P6.1 — Entrada do processo (Input) / Recebimento",
+  "P6.2": "P6.2 — Conteúdo do trabalho / Condução do processo",
+  "P6.3": "P6.3 — Recursos pessoais / Qualificação",
+  "P6.4": "P6.4 — Recursos materiais / Equipamentos e medição",
+  "P6.5": "P6.5 — Eficácia e eficiência do processo",
+  "P6.6": "P6.6 — Saída do processo (Output) / Expedição"
+};
+const SUB_ORDER = ["P6.1","P6.2","P6.3","P6.4","P6.5","P6.6"];
+
+const QUESTION_BANK = [
+
+  /* ============ P5 — GERENCIAMENTO DE FORNECEDORES (7 questões) ============ */
+  { c:"P5.1", sub:"P5", star:true,
+    t:"A seleção de fornecedores atende aos requisitos necessários dos processos de desenvolvimento, produção e logística?",
+    cr:[
+      "Requisitos de desenvolvimento, produção e logística dos itens comprados garantidos e considerados na seleção.",
+      "Análise de risco da cadeia de fornecimento (produto, componentes subfornecidos, fornecedores designados).",
+      "Eficácia do SGQ do fornecedor verificada (certificação válida, escopo coerente, auditorias).",
+      "Capacidade técnica, capacidade produtiva e know-how para desenvolvimento e série avaliados.",
+      "Processo de seleção/qualificação definido; requisitos legais e proteção de know-how considerados."
+    ]},
+  { c:"P5.2", sub:"P5", star:false,
+    t:"O desempenho do fornecedor é comparado continuamente com os requisitos acordados (qualidade, quantidade, prazo)?",
+    cr:[
+      "Acordos de requisitos (qualidade, quantidade, entrega) definidos e atualizados.",
+      "Avaliação contínua do desempenho (PPM, pontualidade, volume) com frequência definida.",
+      "Resultados comunicados ao fornecedor; medidas de melhoria derivadas e monitoradas.",
+      "Gerenciamento de capacidade e escassez (alerta precoce, planos de contingência)."
+    ]},
+  { c:"P5.3", sub:"P5", star:false,
+    t:"Os processos de fabricação pertencentes ao fornecedor são avaliados (auditorias de processo)?",
+    cr:[
+      "Acordo sobre realização e frequência de auditorias de processo (incl. subfornecedores).",
+      "Auditorias executadas conforme programação e especificações do cliente.",
+      "Medidas decorrentes registradas, implementadas e verificadas quanto à eficácia.",
+      "Processos especiais (tratamento térmico, solda, galvanização) incluídos quando aplicáveis."
+    ]},
+  { c:"P5.4", sub:"P5", star:false,
+    t:"A conformidade com os requisitos especificados do cliente é garantida na entrega/expedição das peças compradas?",
+    cr:[
+      "Sistema de gestão/liberação de embalagens (container release, First Article) aplicado.",
+      "Documentação e rastreabilidade das entregas (rótulos, ASN, certificados) completas.",
+      "Requisitos logísticos acordados cumpridos de forma consistente.",
+      "Peças liberadas e não liberadas claramente diferenciadas e segregadas na expedição."
+    ]},
+  { c:"P5.5", sub:"P5", star:false,
+    t:"A conformidade com os requisitos do cliente é garantida na armazenagem, transporte e embalagem das peças compradas?",
+    cr:[
+      "Requisitos de armazenagem, transporte e embalagem (inclusive perigosas) cumpridos.",
+      "Embalagem conforme especificação; embalagens limpas, intactas e adequadas.",
+      "Condições de armazenagem monitoradas (temperatura, umidade, contaminação).",
+      "Embalagens retornáveis e shelf life geridos quando aplicável."
+    ]},
+  { c:"P5.6", sub:"P5", star:false,
+    t:"Ocorrências irregulares / defeitos de material do fornecedor são analisados de forma informativa e eficazmente melhorados?",
+    cr:[
+      "Ações imediatas de contenção (bloqueio, triagem, isolamento) consistentes.",
+      "Análise de causa raiz e ações corretivas (8D) verificadas quanto à eficácia.",
+      "Implementação das medidas monitorada com prazos e responsáveis.",
+      "Gerenciamento de capacidade e desenvolvimento da competência do fornecedor."
+    ]},
+  { c:"P5.7", sub:"P5", star:false,
+    t:"Os processos associados da cadeia de valor (subfornecedores) são adequadamente influenciados?",
+    cr:[
+      "Requisitos de qualidade, logística e tecnologia transmitidos pela cadeia de fornecimento.",
+      "Acordos de requisitos com subfornecedores celebrados e atualizados.",
+      "Avaliação de risco na cadeia e medidas de resposta (qualificação, auditorias, alerta precoce).",
+      "Gestão de mudanças na cadeia coordenada com o cliente conforme acordado."
+    ]},
+
+  /* ===== P6.1 — ENTRADA DO PROCESSO (5 questões, POR ESTAÇÃO) ===== */
+  { c:"P6.1.1", sub:"P6.1", star:true, ps:true,
+    t:"A transferência do desenvolvimento para a produção em série está completa e controlada (documentos, requisitos e liberação)?",
+    cr:[
+      "Documentos e requisitos da fase de desenvolvimento transferidos e disponíveis nos postos (desenhos, especificações, PFMEA, plano de controle).",
+      "Liberação para produção em série (PPAP/PPF/ISIR) concluída antes da produção.",
+      "Lições aprendidas e resultados de protótipo/pre-série considerados.",
+      "Requisitos legais/regulamentares e CSR aplicados na execução."
+    ]},
+  { c:"P6.1.2", sub:"P6.1", star:false, ps:true,
+    t:"O material de entrada está disponível na quantidade, qualidade e tempo corretos para a produção?",
+    cr:[
+      "Materiais corretos nos postos em quantidade e no tempo necessário (sem interrupções).",
+      "Disponibilidade verificada (estoque, abastecimento kanban/JIT, sequenciamento).",
+      "Faltas/excessos tratados com medidas (registro de interferências).",
+      "Material em excesso nos postos evitado (WIP controlado)."
+    ]},
+  { c:"P6.1.3", sub:"P6.1", star:false, ps:true,
+    t:"O material de entrada é identificado, liberado e rastreável (status de inspeção/aprovação em todas as etapas)?",
+    cr:[
+      "Identificação clara (conteúdo, quantidade, status de inspeção/aprovação) preservada junto ao material.",
+      "Liberação do material de entrada conforme plano de controle/instrução (inspeção inicial).",
+      "Material não liberado/bloqueado fisicamente segregado.",
+      "Rastreabilidade de lotes demonstrável na prática (exercício na auditoria)."
+    ]},
+  { c:"P6.1.4", sub:"P6.1", star:false, ps:true,
+    t:"A armazenagem e o manuseio do material de entrada são adequados (condições, proteção, giro de estoque)?",
+    cr:[
+      "Condições de armazenagem cumpridas (temperatura, umidade, contaminação, shelf life).",
+      "Manuseio sem danos; equipamentos adequados; proteção contra mistura.",
+      "Giro de estoque controlado (FIFO/FEFO).",
+      "Áreas limpas, organizadas e identificadas (5S); embalagens retornáveis geridas."
+    ]},
+  { c:"P6.1.5", sub:"P6.1", star:false, ps:true,
+    t:"As mudanças de produto/processo/subfornecedor são documentadas, comunicadas e implementadas de forma controlada na entrada do processo?",
+    cr:[
+      "Processo de gestão de mudanças definido (avaliação, aprovação, implementação, verificação).",
+      "Mudanças registradas com rastreabilidade (4M); aprovação do cliente quando requerida.",
+      "Material em transição controlado (separação de lotes pré/pós-mudança).",
+      "Documentos atualizados após a mudança e antes da produção."
+    ]},
+
+  /* ===== P6.2 — CONTEÚDO DO TRABALHO / CONDUÇÃO DO PROCESSO (5, POR ESTAÇÃO) ===== */
+  { c:"P6.2.1", sub:"P6.2", star:true, ps:true,
+    t:"As características especiais são identificadas e controladas com controles reforçados nos postos correspondentes?",
+    cr:[
+      "Características especiais marcadas nos documentos (símbolo ★/K) e conhecidas pelos operadores.",
+      "Controles reforçados implementados (inspeção, monitoramento, frequência).",
+      "Plano de reação definido para cada característica especial.",
+      "Rastreabilidade dos controles registrada."
+    ]},
+  { c:"P6.2.2", sub:"P6.2", star:false, ps:true,
+    t:"O plano de controle e as instruções de trabalho estão aprovados, na versão vigente e implementados integralmente nos postos?",
+    cr:[
+      "Conteúdo do plano de controle implementado integralmente nos postos correspondentes.",
+      "Instruções de trabalho aprovadas, válidas e disponíveis nos postos (versões antigas removidas).",
+      "Parâmetros e sequências cumpridos conforme documentação.",
+      "Verificação por amostragem de que a prática real corresponde à documentação."
+    ]},
+  { c:"P6.2.3", sub:"P6.2", star:true, ps:true,
+    t:"A proteção contra mistura/confusão de peças semelhantes é garantida em todas as etapas do processo?",
+    cr:[
+      "Peças semelhantes fisicamente separadas (contêineres dedicados, separadores, espaçamento).",
+      "Identificação clara por peça/embalagem em todo o fluxo.",
+      "Layout e fluxo de material organizados para evitar misturas.",
+      "Peças não conformes/suspeitas identificadas e segregadas imediatamente."
+    ]},
+  { c:"P6.2.4", sub:"P6.2", star:false, ps:true,
+    t:"A re-liberação (Wiederfreigabe) após interrupção da produção ou mudanças é definida e executada?",
+    cr:[
+      "Critérios de re-liberação definidos (após paradas, troca de turno, manutenção, mudanças).",
+      "Re-liberação executada e registrada por pessoal qualificado.",
+      "Peças produzidas antes/durante a interrupção tratadas conforme critério.",
+      "Liberação após mudanças de processo inclui requalificação/revalidação."
+    ]},
+  { c:"P6.2.5", sub:"P6.2", star:true, ps:true,
+    t:"As peças defeituosas/suspeitas são dirigidas de forma controlada (bloqueio, segregação, retrabalho, descarte documentado)?",
+    cr:[
+      "Peças não conformes identificadas imediatamente e segregadas (área/quarenta).",
+      "Processo de retrabalho documentado (instrução, reavaliação, autorização) e implementado.",
+      "Fluxo de peças retrabalhadas rastreável e reintroduzido sem mistura.",
+      "Descarte irreversível e documentado quando sem reparo (scrap controlado)."
+    ]},
+
+  /* ===== P6.3 — RECURSOS PESSOAIS (3 questões, POR ESTAÇÃO) ===== */
+  { c:"P6.3.1", sub:"P6.3", star:false, ps:true,
+    t:"Responsabilidades e autoridades dos colaboradores são conhecidas e demonstráveis (organização do posto/área)?",
+    cr:[
+      "Responsabilidades/autoridades definidas e conhecidas (matrizes, organograma).",
+      "Delegações claras para decisão (ex.: bloqueio/liberação de peças).",
+      "Informação/cooperação entre turnos e áreas estruturada (passagem de turno).",
+      "Canais de escalada definidos."
+    ]},
+  { c:"P6.3.2", sub:"P6.3", star:true, ps:true,
+    t:"Os colaboradores são aptos/qualificados para as tarefas que executam (qualificação verificável no posto)?",
+    cr:[
+      "Matriz de qualificação/multiskill atualizada por posto; cartão de habilidades no posto.",
+      "Treinamentos registrados (operação, qualidade, segurança, plano de reação).",
+      "Qualificação verificável na prática (entrevista/observação na auditoria).",
+      "Requalificação após mudanças/longas ausências executada."
+    ]},
+  { c:"P6.3.3", sub:"P6.3", star:false, ps:true,
+    t:"Os recursos de pessoal são suficientes e qualificados para o processo (cobertura de ausências e picos)?",
+    cr:[
+      "Pessoal suficiente para o takt/volume planejado (dimensionamento).",
+      "Substitutos previamente qualificados para ausências (férias, faltas, turnos).",
+      "Flexibilização de capacidade demonstrável (picos, turnos extras).",
+      "Procedimentos definidos aplicados em caso de ausência de operadores chave."
+    ]},
+
+  /* ===== P6.4 — RECURSOS MATERIAIS (5 questões, POR ESTAÇÃO) ===== */
+  { c:"P6.4.1", sub:"P6.4", star:false, ps:true,
+    t:"A manutenção preventiva/antecipatória de equipamentos e ferramentas é definida e executada?",
+    cr:[
+      "Planos de manutenção preventiva definidos para todos os equipamentos relevantes.",
+      "Manutenção executada conforme plano; registros completos.",
+      "Manutenção antecipatória/preditiva aplicada (monitoramento de condição, análise de falhas repetitivas).",
+      "Peças de reposição críticas disponíveis ou acessíveis."
+    ]},
+  { c:"P6.4.2", sub:"P6.4", star:false, ps:true,
+    t:"Os equipamentos, ferramentas e moldes atendem de forma confiável aos requisitos do produto/processo (capacidade, precisão, estabilidade)?",
+    cr:[
+      "Especificações dos equipamentos/ferramentas documentadas e atendidas.",
+      "Qualificação inicial (Cmk/capacidade) e requalificação após intervenções demonstráveis.",
+      "Estado técnico compatível com os requisitos (sem desgaste crítico).",
+      "Ferramentas/moldes do cliente geridos conforme acordado (identificação, status)."
+    ]},
+  { c:"P6.4.3", sub:"P6.4", star:false, ps:true,
+    t:"A armazenagem e o manuseio de máquinas, ferramentas e instrumentos são adequados (condições, identificação, proteção)?",
+    cr:[
+      "Ferramentas/instrumentos identificados e armazenados de forma organizada e protegida.",
+      "Estado de conservação verificado; itens fora de uso marcados e segregados.",
+      "Condições especiais (anti-corrupção, temperatura) atendidas quando aplicável.",
+      "Transporte interno de ferramentas/instrumentos sem danos."
+    ]},
+  { c:"P6.4.4", sub:"P6.4", star:true, ps:true,
+    t:"Os instrumentos de medição e teste são adequados, capazes e monitorados (calibração, MSA, liberação de uso)?",
+    cr:[
+      "Instrumentos adequados ao requisito de medição (capacidade, resolução, método).",
+      "Calibração dentro do prazo com status visível; instrumentos fora de condição retirados de uso.",
+      "Análises de sistemas de medição (MSA/Cg) executadas para instrumentos relevantes.",
+      "Instruções de medição disponíveis e medições conforme definido."
+    ]},
+  { c:"P6.4.5", sub:"P6.4", star:false, ps:true,
+    t:"Os postos de trabalho são limpos, organizados e livres de riscos de confusão/contaminação (5S aplicado)?",
+    cr:[
+      "Postos limpos e organizados (5S); material correto apenas no posto.",
+      "Fontes de contaminação relevantes controladas (cavacos, óleo, poeira).",
+      "Requisitos de limpeza do produto conhecidos e verificados.",
+      "Segurança e ergonomia consideradas na organização do posto."
+    ]},
+
+  /* ===== P6.5 — EFICÁCIA E EFICIÊNCIA (4 questões, POR ESTAÇÃO) ===== */
+  { c:"P6.5.1", sub:"P6.5", star:false, ps:true,
+    t:"Os dados de qualidade/processo são capturados e avaliados (parâmetros, SPC, KPIs do posto/processo)?",
+    cr:[
+      "Parâmetros relevantes registrados (automaticamente ou manualmente) e avaliados.",
+      "SPC aplicado onde requerido (características especiais) com plano de reação.",
+      "KPIs do processo monitorados (ex.: taxa de refugo, retrabalho, OEE).",
+      "Proteção/backup dos dados definida quando aplicável."
+    ]},
+  { c:"P6.5.2", sub:"P6.5", star:false, ps:true,
+    t:"Metas concretas para o processo/produto são definidas com medidas de melhoria derivadas e acompanhadas?",
+    cr:[
+      "Objetivos concretos e mensuráveis definidos para o processo/produto.",
+      "Medidas/plano de ação para alcançar as metas com responsáveis e prazos.",
+      "Follow-up regular do atingimento das metas (análise de tendências).",
+      "Metas comunicadas às equipes."
+    ]},
+  { c:"P6.5.3", sub:"P6.5", star:false, ps:true,
+    t:"A análise de causas de falhas é estruturada e a eficácia das ações é verificada (8D/5 porquês, validação)?",
+    cr:[
+      "Métodos estruturados aplicados (8D, 5 porquês, Ishikawa, Shimizu).",
+      "Causa de ocorrência e de não detecção identificadas e tratadas.",
+      "Eficácia das ações validada e monitorada.",
+      "Registros disponíveis; prazos e responsáveis cumpridos."
+    ]},
+  { c:"P6.5.4", sub:"P6.5", star:false, ps:true,
+    t:"Auditorias de produto e processo são realizadas regularmente e de forma eficaz (programa, critérios, medidas)?",
+    cr:[
+      "Programa de auditorias de produto/processo definido (frequência, escopo, critérios).",
+      "Auditorias executadas conforme programa com registros.",
+      "Medidas derivadas implementadas e verificadas.",
+      "Lições aprendidas transferidas para PFMEA/planos de controle/produtos similares."
+    ]},
+
+  /* ===== P6.6 — SAÍDA DO PROCESSO / EXPEDIÇÃO (4 questões, POR ESTAÇÃO) ===== */
+  { c:"P6.6.1", sub:"P6.6", star:false, ps:true,
+    t:"A armazenagem, embalagem e transporte do produto acabado atendem aos requisitos acordados?",
+    cr:[
+      "Requisitos de embalagem final e transporte cumpridos (física, etiquetagem, proteção).",
+      "Condições de armazenagem do produto acabado monitoradas (shelf life, contaminação).",
+      "Área de expedição organizada; carga protegida contra danos/intempéries.",
+      "Embalagens limpas, intactas e adequadas; documentos de acompanhamento corretos."
+    ]},
+  { c:"P6.6.2", sub:"P6.6", star:false, ps:true,
+    t:"As quantidades produzidas/entregues atendem à demanda acordada (programa, takt, sequência)?",
+    cr:[
+      "Produção conforme programa planejado; desvios registrados e tratados.",
+      "Takt time definido e atendido; balanceamento dos postos.",
+      "Quantidades/sequências conforme acordado com o cliente (JIT/EDI quando aplicável).",
+      "Peças/entregas em quantidade insuficiente ou excessiva tratadas com medidas."
+    ]},
+  { c:"P6.6.3", sub:"P6.6", star:true, ps:true,
+    t:"A liberação do produto/lote expedido é garantida com atendimento completo dos requisitos do cliente?",
+    cr:[
+      "Liberação baseada em resultados de inspeção/ensaio completos e positivos.",
+      "Registros de liberação rastreáveis ao lote (liberador identificado e qualificado).",
+      "Status de liberação visível (sistema e/ou físico); bloqueados segregados da expedição.",
+      "Documentação de acompanhamento (packing list, certificados, ASN) completa."
+    ]},
+  { c:"P6.6.4", sub:"P6.6", star:false, ps:true,
+    t:"Registros de produção/inspeção e liberações são arquivados de forma recuperável (retenção, acesso, proteção)?",
+    cr:[
+      "Registros arquivados pelo prazo acordado (retenção) e protegidos contra perda.",
+      "Recuperação demonstrável em tempo razoável (exercício na auditoria).",
+      "Acesso controlado a registros e liberações.",
+      "Registros legíveis, identificáveis e vinculados aos lotes."
+    ]},
+
+  /* ===== P7 — ATENDIMENTO AO CLIENTE (5 questões, UMA VEZ POR AUDITORIA) ===== */
+  { c:"P7.1", sub:"P7", star:false,
+    t:"Os requisitos do cliente ao sistema de gestão da qualidade, produto e processo são cumpridos (CSR, IATF 16949/MAQMSR)?",
+    cr:[
+      "Requisitos específicos do cliente (CSR) identificados, implantados e atualizados.",
+      "Certificações/normas acordadas válidas (ex.: IATF 16949) e escopo coerente.",
+      "Avaliação de conformidade ao SGQ demonstrável (auditorias internas, ações).",
+      "Requisitos de segurança do produto/regulamentares atendidos."
+    ]},
+  { c:"P7.2", sub:"P7", star:false,
+    t:"O atendimento ao cliente e o fornecimento de peças estão assegurados (interfaces, comunicação, disponibilidade)?",
+    cr:[
+      "Interfaces de comunicação definidas (contatos, prazos de resposta, portais/EDI).",
+      "Requisitos de atendimento/serviço do cliente implementados.",
+      "Disponibilidade de peças garantida (incl. peças de reposição e ciclos de vida prolongados).",
+      "Informações necessárias ao atendimento acessíveis e atualizadas."
+    ]},
+  { c:"P7.3", sub:"P7", star:true,
+    t:"Os processos de tratamento de reclamações e análise de falhas (8D/NTF) são eficazes e melhoram o produto/processo?",
+    cr:[
+      "Processo definido: registro, avaliação, contenção imediata, análise de causa raiz, ação corretiva.",
+      "Respostas dentro dos prazos acordados; metodologia estruturada aplicada.",
+      "Eficácia verificada; peças suspeitas no cliente/campo geridas (bloqueio/liberação, chamadas).",
+      "Lições aprendidas transferidas para PFMEA, plano de controle e processos similares."
+    ]},
+  { c:"P7.4", sub:"P7", star:false,
+    t:"A satisfação do cliente é levantada e avaliada regularmente, com medidas derivadas?",
+    cr:[
+      "Métodos de levantamento definidos (scorecard, KPIs: PPM, pontualidade, reclamações).",
+      "Avaliação regular com análise de tendências.",
+      "Medidas de melhoria derivadas, priorizadas e monitoradas até a eficácia.",
+      "Resultados compartilhados com a organização (e com o cliente quando acordado)."
+    ]},
+  { c:"P7.5", sub:"P7", star:false,
+    t:"O pessoal do atendimento ao cliente é competente e possui responsabilidades claramente definidas?",
+    cr:[
+      "Responsabilidades/autoridades do atendimento definidas e conhecidas.",
+      "Qualificações/treinamentos do pessoal de atendimento registrados (idiomas, produtos, processos).",
+      "Substituição de pessoal chave coberta por qualificados.",
+      "Acesso a especialistas internos (engenharia, qualidade, logística) garantido."
+    ]}
+];
+
+/* ============================================================================
+   NÚCLEO — BASE DE DADOS (multi-auditorias), PERSISTÊNCIA E MOTOR DE CÁLCULO
+   ============================================================================ */
+
+const DB_KEY  = "vda63_manager_v1";   // base com todas as auditorias
+const V1_KEY  = "vda63_audit_v1";     // formato do app anterior (migração)
+const THEME_KEY = "vda63_theme";
+const SCORES  = ["10","8","6","4","0","NA"];
+const SCORE_VAL = {"10":10,"8":8,"6":6,"4":4,"0":0,"NA":null};
+const RISK_OPTIONS  = ["","Baixo","Médio","Alto","Crítico"];
+const ACT_OPTIONS   = ["","Aberta","Em andamento","Concluída"];
+const STATUS_OPTIONS= ["Planejada","Em andamento","Concluída","Encerrada"];
+const TIPO_OPTIONS  = ["Interna","Fornecedor (2ª parte)","Reauditoria / Follow-up"];
+const CLASS_IDX = {"A":0,"B":1,"C":2};
+
+let db = { version:2, seq:1, audits:[],
+  settings:{ theme:"light", decimalMode:"0,0", includeFullChecklist:true } };
+let currentAuditId = null;
+
+/* estado efêmero de interface (não persistido) */
+let ui = {
+  view:"central",
+  central:{ q:"", cls:"all", status:"all", from:"", to:"" },
+  exec:{ q:"", elem:"ALL", fill:"all", score:"all" },
+  plano:{ audit:null, f:"all" },
+  dash:{ audit:null }
+};
+
+/* ---------------- fábrica e acesso a auditorias --------------------------- */
+function newAudit(preset){
+  const a = {
+    id: "a" + Date.now().toString(36) + Math.floor(Math.random()*1e4),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    meta: Object.assign({
+      empresa:"", cnpj:"", linha:"", data:"", auditor:"", coauditor:"",
+      escopo:"P5 – P7 (fornecedores, produção, atendimento)",
+      tipo: TIPO_OPTIONS[1], status:"Em andamento", refId:null
+    }, preset && preset.meta ? preset.meta : {}),
+    stations: [{id:"st1", name:"OP 10 — Estação 1"}],
+    answers: {}
+  };
+  db.audits.push(a);
+  db.seq++;
+  return a;
+}
+function getAudit(id){
+  return db.audits.find(a => a.id === (id || currentAuditId)) || null;
+}
+function currentAudit(){
+  return getAudit(currentAuditId);
+}
+function touch(audit){
+  audit.updatedAt = new Date().toISOString();
+  dirtyIds.add(audit.id);          // marca para sincronizar com o Firestore no próximo flush
+  markDirty();
+}
+
+/* respostas: chave "CÓDIGO" (P5/P7) ou "CÓDIGO@estação" (P6) */
+function ansKey(code, stId){ return stId ? code + "@" + stId : code; }
+function getAns(audit, code, stId){
+  return audit.answers[ansKey(code, stId)] ||
+    { score:null, star:null, ev:"", nc:"", risk:"", act:"", resp:"", due:"", actStatus:"" };
+}
+function setAns(audit, code, stId, patch){
+  const k = ansKey(code, stId);
+  const a = Object.assign({ score:null, star:null, ev:"", nc:"", risk:"", act:"", resp:"", due:"", actStatus:"" }, audit.answers[k] || {});
+  Object.assign(a, patch);
+  audit.answers[k] = a;
+}
+function stationName(audit, id){ const s = audit.stations.find(x => x.id === id); return s ? s.name : id; }
+
+/* ---------------- formatação decimal (3 modos, vírgula pt-BR) -------------
+   "0"    → 90%       "0,0" → 90,0%      "0,00" → 90,00%                      */
+function fmtPct(v, withSymbol){
+  if (v === null || v === undefined || isNaN(v)) return "—";
+  const digits = db.settings.decimalMode === "0" ? 0 : db.settings.decimalMode === "0,00" ? 2 : 1;
+  return v.toFixed(digits).replace(".", ",") + (withSymbol === false ? "" : "%");
+}
+function pctVal(v){ return (v === null || v === undefined) ? "—" : v.toFixed(1).replace(".", ","); }
+function fmtDateBR(iso){
+  if (!iso) return "";
+  const p = String(iso).split("-");
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+}
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+function escapeHtml(s){
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._h); toast._h = setTimeout(()=>t.classList.remove("show"), 2800);
+}
+
+/* ============================================================================
+   MOTOR DE CÁLCULO
+   ----------------------------------------------------------------------------
+   Grau de um escopo = Σ pontos obtidos ÷ Σ pontos máximos × 100, apenas com
+   questões AVALIADAS. Pendentes ficam fora; N/A é excluído de pontos E de
+   denominador (conta como preenchida para o % de conclusão).
+   P6 inteiro (P6.1–P6.6) é avaliado por estação:
+     • sub-elemento P6.x (combinado) = média ponderada das estações;
+     • P6 = média ponderada de todas as estações;
+     • EG (Resultado Global) = (P5 + P6 todas as estações + P7) em pontos.
+   ============================================================================ */
+function evaluate(instances){
+  let pts = 0, max = 0, evald = 0, pend = 0;
+  for (const it of instances){
+    const a = it.ans;
+    if (a.score === null){ pend++; continue; }
+    evald++;
+    if (a.score === "NA") continue;         // N/A: fora do cálculo
+    max += 10;
+    pts += SCORE_VAL[a.score];
+  }
+  return { pts, max, deg: evald ? (pts/max)*100 : null, evaluated: evald, pending: pend };
+}
+
+function instancesOf(audit, sub, stId){
+  const list = [];
+  for (const q of QUESTION_BANK){
+    if (q.sub !== sub) continue;
+    const ps = !!q.ps;
+    if (ps && !stId) continue;
+    if (!ps && stId) continue;
+    const ans = getAns(audit, q.c, stId || null);
+    list.push({ q, stId: stId || null, ans, star: ans.star === null ? !!q.star : !!ans.star });
+  }
+  return list;
+}
+function forEachInstance(audit, fn){
+  instancesOf(audit,"P5",null).forEach(fn);
+  for (const st of audit.stations) SUB_ORDER.forEach(s => instancesOf(audit,s,st.id).forEach(fn));
+  instancesOf(audit,"P7",null).forEach(fn);
+}
+function totalInstances(audit){
+  return QUESTION_BANK.filter(q=>!q.ps).length + QUESTION_BANK.filter(q=>q.ps).length * Math.max(1, audit.stations.length);
+}
+
+function evalAudit(audit){
+  currentScannedAudit = audit;               // contexto para rótulos de estação
+  const m = { deg:{}, stats:{}, subs:{}, byStation:{}, stationsCount: audit.stations.length };
+
+  // elementos avaliados uma vez
+  m.stats.P5 = evaluate(instancesOf(audit,"P5",null));
+  m.stats.P7 = evaluate(instancesOf(audit,"P7",null));
+  m.deg.P5 = m.stats.P5.deg;  m.deg.P7 = m.stats.P7.deg;
+
+  // P6 por estação e combinado
+  const p6All = [];
+  for (const st of audit.stations){
+    m.byStation[st.id] = { name: st.name, deg:null, subs:{} };
+    const stInst = [];
+    for (const sub of SUB_ORDER){
+      const inst = instancesOf(audit, sub, st.id);
+      m.byStation[st.id].subs[sub] = evaluate(inst);
+      stInst.push(...inst);
+      p6All.push(...inst);
+    }
+    m.byStation[st.id].deg = evaluate(stInst).deg;   // média ponderada da estação
+  }
+  m.stats.P6 = evaluate(p6All);
+  m.deg.P6 = m.stats.P6.deg;
+  for (const sub of SUB_ORDER){
+    const comb = [];
+    for (const st of audit.stations) comb.push(...instancesOf(audit, sub, st.id));
+    m.subs[sub] = evaluate(comb);
+    m.deg[sub] = m.subs[sub].deg;
+  }
+
+  // resultado global (EG)
+  m.stats.EG = evaluate(instancesOf(audit,"P5",null).concat(p6All, instancesOf(audit,"P7",null)));
+  m.deg.EG = m.stats.EG.deg;
+
+  // distribuição de notas
+  const dist = {"10":0,"8":0,"6":0,"4":0,"0":0,"NA":0};
+  forEachInstance(audit, it => { if (it.ans.score !== null) dist[it.ans.score]++; });
+  m.dist = dist;
+
+  m.cls = classifyAudit(m);
+  currentScannedAudit = null;
+  return m;
+}
+
+/* ============================================================================
+   REGRAS DE REBAIXAMENTO (downgrading por limitação de classificação)
+   ----------------------------------------------------------------------------
+   Base:  A ≥ 90% · B 80–<90% · C < 80% (Resultado Global EG).
+   Limites aplicados sobre o resultado base:
+     → limite C quando: qualquer questão com nota 0, OU
+                         elemento/subelemento com grau < 70%;
+     → limite B quando: qualquer questão com nota 4, OU
+                         elemento/subelemento com grau < 80% (≥ 70%);
+   A classificação FINAL nunca é superior ao limite acionado.
+   Elementos avaliados: P5, P6, P7 e subelementos P6.1–P6.6 (combinado).
+   Se a base já é C, nada é elevado. Rebaixada = final < base.
+   ============================================================================ */
+function classifyAudit(m){
+  const base = egClass(m.deg.EG);
+  const zeroQ = [], fourQ = [];
+  const scan = (it) => {
+    const st = it.stId ? " · " + stationLabelOf(it) : "";
+    if (it.ans.score === "0") zeroQ.push(it.q.c + st);
+    else if (it.ans.score === "4") fourQ.push(it.q.c + st);
+  };
+  forEachInstance(currentScannedAudit, scan);
+
+  const scope = [["P5",m.deg.P5],["P6",m.deg.P6],["P7",m.deg.P7]].concat(SUB_ORDER.map(s=>[s,m.deg[s]]));
+  const elsC = scope.filter(([k,d]) => d !== null && d < 70).map(([k,d]) => `${k} = ${fmtPct(d)}`);
+  const elsB = scope.filter(([k,d]) => d !== null && d >= 70 && d < 80).map(([k,d]) => `${k} = ${fmtPct(d)}`);
+
+  const reasonsC = [];
+  if (zeroQ.length) reasonsC.push("Nota <strong>0</strong> em: " + zeroQ.map(escapeHtml).join("; ") + " → limite C.");
+  if (elsC.length)  reasonsC.push("Elemento/Subelemento <strong>&lt; 70%</strong>: " + elsC.map(escapeHtml).join("; ") + " → limite C.");
+  const reasonsB = [];
+  if (fourQ.length) reasonsB.push("Nota <strong>4</strong> em: " + fourQ.map(escapeHtml).join("; ") + " → limite B.");
+  if (elsB.length)  reasonsB.push("Elemento/Subelemento <strong>&lt; 80%</strong>: " + elsB.map(escapeHtml).join("; ") + " → limite B.");
+
+  let final = base;
+  if (base !== null){
+    if (reasonsC.length) final = "C";
+    else if (reasonsB.length && CLASS_IDX[base] < CLASS_IDX["B"]) final = "B";  // base A → limitada a B
+  }
+  return { base, final, reasonsC, reasonsB,
+    limited: base !== null && final !== base,
+    rebaixada: base !== null && final !== null && CLASS_IDX[final] > CLASS_IDX[base] };
+}
+/* auditoria em avaliação (usada para rotular estações nas regras de rebaixamento) */
+let currentScannedAudit = null;
+function stationLabelOf(it){ return it.stId && currentScannedAudit ? stationName(currentScannedAudit, it.stId) : ""; }
+
+function egClass(v){
+  if (v === null || v === undefined) return null;
+  if (v >= 90) return "A";
+  if (v >= 80) return "B";
+  return "C";
+}
+function degreeClass(v){ if (v === null) return "none"; if (v >= 90) return "ok"; if (v >= 80) return "mid"; return "low"; }
+
+/* -------- itens do plano de ação: nota ≤ 6, ★ < 10 ou NC registrada -------- */
+function findingsOf(audit, m){
+  const out = [];
+  const push = (it) => {
+    const a = it.ans;
+    const v = a.score === null ? null : SCORE_VAL[a.score];
+    const flagged = (v !== null && v <= 6) ||
+                    (it.star && v !== null && v < 10) ||
+                    (a.nc && a.nc.trim() !== "");
+    if (!flagged) return;
+    const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+    out.push({ key: ansKey(it.q.c, it.stId), q: it.q, stId: it.stId, star: it.star,
+      score: a.score, v, ans: a, late });
+  };
+  forEachInstance(audit, push);
+  out.sort((x,y) => (x.v ?? 99) - (y.v ?? 99) || x.q.c.localeCompare(y.q.c));
+  return out;
+}
+function actionStats(audit, m){
+  const f = findingsOf(audit, m);
+  const open = f.filter(x => x.ans.actStatus === "" || x.ans.actStatus === "Aberta" || x.ans.actStatus === "Em andamento").length;
+  const done = f.filter(x => x.ans.actStatus === "Concluída").length;
+  const late = f.filter(x => x.late).length;
+  return { total: f.length, open, done, late };
+}
+
+/* ============================================================================
+   PERSISTÊNCIA — autosave com indicador + migração do formato v1
+   ============================================================================ */
+let saveTimer = null;
+function markDirty(){
+  const box = document.getElementById("saveIndic");
+  box.classList.add("saving");
+  document.getElementById("saveIndicTxt").textContent = "Salvando…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveDb, 350);
+}
+function saveDb(){
+  try{
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    const t = new Date();
+    document.getElementById("saveIndic").classList.remove("saving");
+    document.getElementById("saveIndicTxt").textContent =
+      "Salvo " + String(t.getHours()).padStart(2,"0") + ":" + String(t.getMinutes()).padStart(2,"0") + ":" + String(t.getSeconds()).padStart(2,"0");
+    flushCloud();                     // espelha as alterações no Firestore (quando conectado)
+  }catch(e){
+    document.getElementById("saveIndicTxt").textContent = "Erro ao salvar";
+  }
+}
+function loadDb(){
+  try{
+    const raw = localStorage.getItem(DB_KEY);
+    if (raw){
+      const obj = JSON.parse(raw);
+      if (obj && Array.isArray(obj.audits)){
+        db = { version:2, seq: obj.seq || obj.audits.length + 1, audits: obj.audits,
+               settings: Object.assign({ theme:"light", decimalMode:"0,0", includeFullChecklist:true }, obj.settings || {}) };
+        return true;
+      }
+    }
+    /* migração do app anterior (uma auditoria única) */
+    const v1raw = localStorage.getItem(V1_KEY);
+    if (v1raw){
+      const v1 = JSON.parse(v1raw);
+      if (v1 && v1.answers){
+        const a = newAudit({ meta: Object.assign({}, v1.meta || {}) });
+        a.answers = v1.answers || {};
+        a.stations = Array.isArray(v1.stations) && v1.stations.length ? v1.stations : a.stations;
+        saveDb();
+        setTimeout(()=>toast("Auditoria anterior migrada para a nova base."), 600);
+        return true;
+      }
+    }
+  }catch(e){}
+  return false;
+}
+
+/* ============================================================================
+   NUVEM — FIREBASE / FIRESTORE (opcional, com fallback local)
+   ----------------------------------------------------------------------------
+   • localStorage segue sendo a base primária: sem internet o app funciona igual.
+   • Cada auditoria vira 1 documento em vda63_audits/{id}; preferências em
+     vda63_settings/main.
+   • Mesclagem por updatedAt (last-write-wins POR auditoria):
+       nuvem mais nova → substitui a local · local mais nova → sobe para a nuvem.
+   • enablePersistence: o SDK guarda gravações em cache offline e sobe sozinho
+     quando a conexão volta.
+   ============================================================================ */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBUIq-nnoQmMdhU4I1Q9B3WOH-zrZl9wac",
+  authDomain: "vda-6-3-4481c.firebaseapp.com",
+  projectId: "vda-6-3-4481c",
+  storageBucket: "vda-6-3-4481c.firebasestorage.app",
+  messagingSenderId: "664009473651",
+  appId: "1:664009473651:web:114bcd53a740788dc5b406"
+};
+const COLL_AUDITS   = "vda63_audits";
+const COLL_SETTINGS = "vda63_settings";
+const CLOUD = { app:null, db:null, ready:false, state:"off" };
+const dirtyIds = new Set();            // auditorias pendentes de upload
+
+function setCloud(state, detail){
+  CLOUD.state = state;
+  const el = document.getElementById("cloudIndicTxt");
+  if (!el) return;
+  el.className = "cloud-line" + (state === "ok" ? " ok" : (state === "err" || state === "perm") ? " err" : "");
+  el.title = "";
+  if (state === "ok")             el.textContent = "Nuvem: sincronizada" + (detail ? " · " + detail : "");
+  else if (state === "sync")      el.textContent = "Nuvem: sincronizando…";
+  else if (state === "perm"){     el.textContent = "Nuvem: acesso negado — verifique as regras do Firestore";
+                                  el.title = "No console Firebase, crie o Firestore em modo de teste ou publique regras que liberem as coleções vda63_audits e vda63_settings."; }
+  else if (state === "err")       el.textContent = "Nuvem: erro — salvo apenas neste navegador";
+  else                            el.textContent = "Nuvem: offline — salvo apenas neste navegador";
+}
+
+function initCloud(){
+  if (typeof window === "undefined" || !window.firebase || !firebase.firestore){ setCloud("off"); return; }
+  try{
+    CLOUD.app = firebase.initializeApp(FIREBASE_CONFIG);
+    CLOUD.db  = firebase.firestore();
+    CLOUD.db.enablePersistence({ synchronizeTabs:true }).catch(()=>{});   // cache offline do SDK
+    CLOUD.ready = true;
+    setCloud("sync");
+    cloudPull();
+  }catch(e){
+    console.warn("Firebase:", e);
+    CLOUD.ready = false;
+    setCloud("err");
+  }
+}
+
+function cloudPushSettings(){
+  return CLOUD.db.collection(COLL_SETTINGS).doc("main")
+    .set({ settings: db.settings, seq: db.seq, updatedAt: new Date().toISOString() })
+    .catch(()=>{});
+}
+
+function flushCloud(){
+  if (!CLOUD.ready || !dirtyIds.size) return;
+  setCloud("sync");
+  const jobs = [];
+  for (const id of Array.from(dirtyIds)){
+    dirtyIds.delete(id);
+    const a = getAudit(id);
+    if (!a) continue;                                   // apagada localmente
+    jobs.push(
+      CLOUD.db.collection(COLL_AUDITS).doc(id).set(JSON.parse(JSON.stringify(a)))
+        .catch(err => { dirtyIds.add(id); throw err; }) // falhou → tenta de novo no próximo flush
+    );
+  }
+  jobs.push(cloudPushSettings());
+  Promise.all(jobs)
+    .then(() => setCloud("ok", db.audits.length + " auditoria(s)"))
+    .catch(err => {
+      console.warn("Firestore push:", err);
+      const code = String((err && err.code) || "");
+      setCloud(code.indexOf("permission") >= 0 ? "perm" : "err");
+    });
+}
+
+async function cloudPull(){
+  if (!CLOUD.ready) return;
+  setCloud("sync");
+  try{
+    const snap = await CLOUD.db.collection(COLL_AUDITS).get();
+    const byId = new Map(db.audits.map(a => [a.id, a]));
+    const cloudIds = new Set();
+    let added = 0, updated = 0;
+    snap.forEach(doc => {
+      cloudIds.add(doc.id);
+      const ca = Object.assign({}, doc.data());
+      ca.id = doc.id;
+      ca.meta = (ca.meta && typeof ca.meta === "object") ? ca.meta : {};
+      ca.answers = (ca.answers && typeof ca.answers === "object") ? ca.answers : {};
+      if (!Array.isArray(ca.stations) || !ca.stations.length) ca.stations = [{ id:"st1", name:"OP 10 — Estação 1" }];
+      const la = byId.get(doc.id);
+      if (!la){ db.audits.push(ca); added++; }                       // só existe na nuvem
+      else if (String(ca.updatedAt || "") > String(la.updatedAt || "")){
+        db.audits[db.audits.indexOf(la)] = ca; updated++;            // nuvem mais nova → vence
+      } else if (String(la.updatedAt || "") > String(ca.updatedAt || "")){
+        dirtyIds.add(la.id);                                         // local mais nova → sobe
+      }
+    });
+    /* auditorias que só existem aqui → sobem para a nuvem */
+    db.audits.forEach(a => { if (!cloudIds.has(a.id)) dirtyIds.add(a.id); });
+    const sSnap = await CLOUD.db.collection(COLL_SETTINGS).doc("main").get();
+    if (sSnap.exists){
+      const cs = sSnap.data() || {};
+      if (cs.settings && typeof cs.settings === "object") db.settings = Object.assign({}, db.settings, cs.settings);
+      if ((cs.seq || 0) > (db.seq || 0)) db.seq = cs.seq;
+    }
+    saveDb();                       // persiste a mesclagem localmente e dispara o upload das pendências
+    if (currentAuditId && !currentAudit() && db.audits.length) currentAuditId = db.audits[0].id;
+    renderCentral(); updateSidebarCounts();
+    if (ui.view === "exec"  && currentAudit()) renderExec();
+    if (ui.view === "dash")  renderDash();
+    if (ui.view === "acoes") renderAcoes();
+    setCloud("ok", db.audits.length + " auditoria(s)" +
+      (added ? ` · +${added} da nuvem` : "") + (updated ? ` · ${updated} atualizada(s)` : ""));
+  }catch(err){
+    console.warn("Firestore pull:", err);
+    const code = String((err && err.code) || "");
+    /* pull falhou (ex.: Firestore sem regras liberadas): mantém TODAS as auditorias
+       locais marcadas para subir automaticamente assim que a nuvem ficar disponível */
+    db.audits.forEach(a => dirtyIds.add(a.id));
+    setCloud(code.indexOf("permission") >= 0 ? "perm" : "err");
+  }
+}
+
+/* ============================================================================
+   INTERFACE — NAVEGAÇÃO, CENTRAL DE AUDITORIAS E EXECUÇÃO
+   ============================================================================ */
+
+/* cache de resultados por auditoria (invalidado quando updatedAt muda) */
+const resultCache = new Map();
+function resultsFor(audit){
+  const key = audit.id + "|" + audit.updatedAt;
+  if (!resultCache.has(key)) resultCache.set(key, evalAudit(audit));
+  const val = resultCache.get(key);
+  if (resultCache.size > 60) resultCache.delete(resultCache.keys().next().value);
+  return val;
+}
+
+/* ---------------- navegação entre abas laterais --------------------------- */
+const VIEW_TITLES = { central:"Central de Auditorias", exec:"Execução da Auditoria", dash:"Dashboard & KPIs", acoes:"Plano de Ação" };
+function switchView(v){
+  ui.view = v;
+  document.querySelectorAll(".sb-item").forEach(b => b.classList.toggle("active", b.dataset.view === v));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("active", s.id === "view-" + v));
+  document.getElementById("mtTitle").textContent = VIEW_TITLES[v] || "";
+  closeSidebar();
+  if (v === "central") renderCentral();
+  else if (v === "exec") renderExec();
+  else if (v === "dash") renderDash();
+  else if (v === "acoes") renderAcoes();
+  window.scrollTo({top:0});
+}
+function closeSidebar(){
+  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("sbBackdrop").classList.remove("show");
+}
+
+/* ============================================================================
+   VISÃO 1 — CENTRAL DE AUDITORIAS
+   ============================================================================ */
+function filteredAudits(){
+  const f = ui.central;
+  const rows = [];
+  for (const a of db.audits){
+    const m = resultsFor(a);
+    if (f.q){
+      const hay = [a.meta.empresa, a.meta.cnpj, a.meta.linha, a.meta.auditor, a.meta.coauditor].join(" ").toLowerCase();
+      if (!hay.includes(f.q.trim().toLowerCase())) continue;
+    }
+    if (f.status !== "all" && a.meta.status !== f.status) continue;
+    if (f.from && (a.meta.data || "") < f.from) continue;
+    if (f.to   && (a.meta.data || "") > f.to)   continue;
+    if (f.cls !== "all"){
+      const c = m.cls;
+      if (f.cls === "reb"){ if (!c.rebaixada) continue; }
+      else { if (!c.final || c.final !== f.cls) continue; }
+    }
+    rows.push({ audit:a, m });
+  }
+  rows.sort((x,y) => (y.audit.meta.data || y.audit.createdAt).localeCompare(x.audit.meta.data || x.audit.createdAt));
+  return rows;
+}
+
+function renderCentral(){
+  const rows = filteredAudits();
+  document.getElementById("sbCountAudits").textContent = db.audits.length;
+
+  if (!db.audits.length){
+    document.getElementById("centralTableWrap").innerHTML = `<div class="empty-state">
+      <div class="big">🗂</div>Nenhuma auditoria na base.<br><br>
+      <button class="btn btn-primary" id="btnFirstAudit">＋ Criar primeira auditoria</button></div>`;
+    document.getElementById("btnFirstAudit").addEventListener("click", createAudit);
+  } else if (!rows.length){
+    document.getElementById("centralTableWrap").innerHTML = `<div class="empty-state"><div class="big">🔍</div>Nenhuma auditoria corresponde aos filtros aplicados.</div>`;
+  } else {
+    const trs = rows.map(({audit:a, m}) => {
+      const st = a.meta.status;
+      const clsBadge = m.cls.final ? `<span class="badge b-${m.cls.final}">${m.cls.final}</span>` : `<span class="badge b-none">—</span>`;
+      const rebTag = m.cls.rebaixada ? ` <span class="tag tag-red">Rebaixada</span>` : "";
+      const act = actionStats(a, m);
+      const name = a.meta.empresa || "(sem nome)";
+      const ref = a.meta.refId ? db.audits.find(x => x.id === a.meta.refId) : null;
+      return `<tr>
+        <td><strong>${escapeHtml(name)}</strong>${ref ? `<br><span class="hint">↳ follow-up de: ${escapeHtml(ref.meta.empresa || "(sem nome)")}</span>` : ""}</td>
+        <td>${escapeHtml(a.meta.cnpj || "—")}</td>
+        <td>${escapeHtml(a.meta.linha || "—")}</td>
+        <td>${fmtDateBR(a.meta.data) || "—"}</td>
+        <td>${escapeHtml(a.meta.auditor || "—")}</td>
+        <td><span class="tag">${escapeHtml(a.meta.tipo)}</span></td>
+        <td><span class="tag ${st==="Concluída"?"tag-ok":st==="Encerrada"?"":"tag-warn"}">${escapeHtml(st)}</span></td>
+        <td><strong style="font-variant-numeric:tabular-nums">${fmtPct(m.deg.EG)}</strong></td>
+        <td>${clsBadge}${rebTag}</td>
+        <td><div class="row-actions">
+          <button class="btn btn-sm btn-primary" data-act="open" data-id="${a.id}" title="Abrir para editar/continuar">Abrir</button>
+          <button class="btn btn-sm" data-act="dup" data-id="${a.id}" title="Duplicar ou reassegurar follow-up">⧉</button>
+          <button class="btn btn-sm" data-act="cmp" data-id="${a.id}" title="Comparar com outra auditoria">⇄</button>
+          <button class="btn btn-sm" data-act="json" data-id="${a.id}" title="Exportar JSON individual">⬇</button>
+          <button class="btn btn-sm btn-danger" data-act="del" data-id="${a.id}" title="Excluir auditoria">✕</button>
+        </div></td>
+      </tr>`;
+    }).join("");
+    document.getElementById("centralTableWrap").innerHTML = `<table class="tbl">
+      <thead><tr><th>Empresa / Planta</th><th>CNPJ / Fornecedor</th><th>Linha / Produto</th><th>Data</th>
+      <th>Auditor</th><th>Tipo</th><th>Status</th><th>EG</th><th>Class.</th><th>Ações</th></tr></thead>
+      <tbody>${trs}</tbody></table>`;
+  }
+
+  const kb = Math.round((localStorage.getItem(DB_KEY) || "").length / 1024);
+  document.getElementById("centralFoot").innerHTML =
+    `<strong>${db.audits.length}</strong> auditoria(s) na base local (~${kb} KB em localStorage). ` +
+    `Filtros: texto livre, classificação A/B/C/Rebaixada, status e intervalo de datas. ` +
+    `“⧉” duplica a auditoria ou cria um follow-up para reassegurar as ações; “⇄” abre o comparativo de evolução.`;
+}
+
+function createAudit(){
+  const a = newAudit();
+  currentAuditId = a.id;
+  db.settings.lastAuditId = a.id;
+  saveDb();
+  switchView("exec");
+  toast("Nova auditoria criada — preencha o cabeçalho e as estações.");
+}
+
+/* ---------------- ações da tabela da central ------------------------------ */
+function centralRowAction(act, id){
+  if (act === "open"){
+    currentAuditId = id;
+    db.settings.lastAuditId = id;
+    saveDb();
+    switchView("exec");
+  } else if (act === "dup"){
+    duplicateDialog(id);
+  } else if (act === "cmp"){
+    compareDialog(id, null);
+  } else if (act === "json"){
+    exportAuditJSON(getAudit(id));
+  } else if (act === "del"){
+    const a = getAudit(id);
+    if (!confirm(`Excluir a auditoria "${a.meta.empresa || "(sem nome)"}"? Esta ação não pode ser desfeita.`)) return;
+    db.audits = db.audits.filter(x => x.id !== id);
+    if (currentAuditId === id) currentAuditId = db.audits.length ? db.audits[0].id : null;
+    markDirty(); renderCentral();
+    toast("Auditoria excluída.");
+  }
+}
+
+/* ---------------- modal genérico ------------------------------------------ */
+function openModal(html){
+  document.getElementById("modalBox").innerHTML = html;
+  document.getElementById("modalOverlay").classList.add("open");
+}
+function closeModal(){
+  document.getElementById("modalOverlay").classList.remove("open");
+}
+document.getElementById("modalOverlay").addEventListener("click", e => {
+  if (e.target.id === "modalOverlay") closeModal();
+});
+
+/* -------- duplicar auditoria / reassegurar follow-up ---------------------- */
+function duplicateDialog(id){
+  const src = getAudit(id);
+  openModal(`
+    <h3>Duplicar auditoria</h3>
+    <div class="m-sub">Origem: <strong>${escapeHtml(src.meta.empresa || "(sem nome)")}</strong> — ${fmtDateBR(src.meta.data) || "sem data"}</div>
+    <div class="panel" style="padding:12px 14px;margin-bottom:6px">
+      <p style="margin:0 0 10px"><strong>Cópia exata</strong> — duplica tudo (cabeçalho, estações, notas e avaliações) para uma nova auditoria independente.</p>
+      <button class="btn" id="mdExact">⧉ Criar cópia exata</button>
+    </div>
+    <div class="panel" style="padding:12px 14px">
+      <p style="margin:0 0 10px"><strong>Follow-up (reassegurar)</strong> — copia estrutura, evidências, NCs e plano de ação, mas <em>zera as notas</em> para reavaliação; tipo vira “Reauditoria / Follow-up” e status “Planejada”, vinculado à origem.</p>
+      <button class="btn btn-primary" id="mdFollow">↻ Reassegurar como follow-up</button>
+    </div>
+    <div class="m-actions"><button class="btn" id="mdCancel">Cancelar</button></div>`);
+  document.getElementById("mdCancel").addEventListener("click", closeModal);
+  document.getElementById("mdExact").addEventListener("click", () => { doDuplicate(id, false); closeModal(); });
+  document.getElementById("mdFollow").addEventListener("click", () => { doDuplicate(id, true); closeModal(); });
+}
+function doDuplicate(id, followUp){
+  const src = getAudit(id);
+  const a = newAudit({ meta: JSON.parse(JSON.stringify(src.meta)) });
+  a.stations = JSON.parse(JSON.stringify(src.stations));
+  a.answers = {};
+  for (const [k, v] of Object.entries(src.answers)){
+    if (followUp){
+      const c = JSON.parse(JSON.stringify(v));
+      c.score = null;                        // follow-up: notas zeradas para reavaliação
+      a.answers[k] = c;
+    } else {
+      a.answers[k] = JSON.parse(JSON.stringify(v));
+    }
+  }
+  if (followUp){
+    a.meta.tipo = TIPO_OPTIONS[2];
+    a.meta.status = "Planejada";
+    a.meta.refId = src.id;
+  }
+  currentAuditId = a.id;
+  db.settings.lastAuditId = a.id;
+  markDirty(); renderCentral();
+  toast(followUp ? "Follow-up criado — reavalie as notas e acompanhe o fechamento das ações."
+                 : "Cópia exata criada.");
+  switchView("exec");
+}
+
+/* -------- comparativo entre auditorias (inicial × follow-up) -------------- */
+function compareDialog(idA, idB){
+  const opts = sel => db.audits.map(a =>
+    `<option value="${a.id}" ${sel === a.id ? "selected" : ""}>${escapeHtml(a.meta.empresa || "(sem nome)")} — ${fmtDateBR(a.meta.data) || "s/ data"} — ${escapeHtml(a.meta.tipo)}</option>`).join("");
+  openModal(`
+    <h3>Comparativo de auditorias</h3>
+    <div class="m-sub">Compare a auditoria inicial com a reauditoria/follow-up para acompanhar evolução e fechamento de ações.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div><label>Auditoria A</label><select id="cmpA">${opts(idA || (db.audits[0] && db.audits[0].id))}</select></div>
+      <div><label>Auditoria B</label><select id="cmpB">${opts(idB || (db.audits[1] && db.audits[1].id) || "")}</select></div>
+    </div>
+    <div id="cmpBody" style="margin-top:14px"></div>
+    <div class="m-actions"><button class="btn" id="mdClose">Fechar</button></div>`);
+  document.getElementById("mdClose").addEventListener("click", closeModal);
+  const rerender = () => renderCompareTable(document.getElementById("cmpA").value, document.getElementById("cmpB").value);
+  document.getElementById("cmpA").addEventListener("change", rerender);
+  document.getElementById("cmpB").addEventListener("change", rerender);
+  rerender();
+}
+function renderCompareTable(idA, idB){
+  const a = getAudit(idA), b = getAudit(idB);
+  const body = document.getElementById("cmpBody");
+  if (!a || !b || a.id === b.id){
+    body.innerHTML = `<div class="hint">Selecione duas auditorias diferentes para comparar.</div>`; return;
+  }
+  const ma = resultsFor(a), mb = resultsFor(b);
+  const sa = actionStats(a, ma), sb = actionStats(b, mb);
+  const row = (lbl, va, vb, fmtFn) => {
+    const fa = fmtFn(va), fb = fmtFn(vb);
+    let delta = "";
+    if (typeof va === "number" && typeof vb === "number" && va !== null && vb !== null){
+      const d = vb - va;
+      delta = `<span class="${d > 0 ? "delta-up" : d < 0 ? "delta-down" : "delta-flat"}">${d > 0 ? "▲ +" : d < 0 ? "▼ " : "= "}${pctVal(d)}pp</span>`;
+    }
+    return `<tr><td>${lbl}</td><td>${fa}</td><td>${fb}</td><td>${delta}</td></tr>`;
+  };
+  const clsOf = m => m.cls.final ? `<span class="badge b-${m.cls.final}">${m.cls.final}</span>${m.cls.rebaixada ? " <span class='tag tag-red'>Rebaixada</span>" : ""}` : `<span class="badge b-none">—</span>`;
+  const deg = v => v === null ? "—" : fmtPct(v);
+  body.innerHTML = `<table class="tbl cmp-tbl" style="min-width:0">
+    <thead><tr><th>Indicador</th><th>${escapeHtml(a.meta.empresa || "(sem nome)")}<br><span class="hint">${fmtDateBR(a.meta.data) || "s/ data"}</span></th>
+    <th>${escapeHtml(b.meta.empresa || "(sem nome)")}<br><span class="hint">${fmtDateBR(b.meta.data) || "s/ data"}</span></th><th>Δ</th></tr></thead>
+    <tbody>
+      ${row("Resultado Global (EG)", ma.deg.EG, mb.deg.EG, deg)}
+      ${row("P5 — Fornecedores", ma.deg.P5, mb.deg.P5, deg)}
+      ${row("P6 — Produção", ma.deg.P6, mb.deg.P6, deg)}
+      ${row("P7 — Atendimento", ma.deg.P7, mb.deg.P7, deg)}
+      ${SUB_ORDER.map(s => row(SUB_TITLES[s], ma.deg[s], mb.deg[s], deg)).join("")}
+      <tr><td>Classificação final</td><td>${clsOf(ma)}</td><td>${clsOf(mb)}</td><td></td></tr>
+      <tr><td>Conclusão da auditoria</td>
+        <td>${pctVal(ma.stats.EG.evaluated ? (ma.stats.EG.evaluated/totalInstances(a))*100 : null)}%</td>
+        <td>${pctVal(mb.stats.EG.evaluated ? (mb.stats.EG.evaluated/totalInstances(b))*100 : null)}%</td><td></td></tr>
+      <tr><td>NCs / ações críticas</td><td>${sa.total}</td><td>${sb.total}</td><td></td></tr>
+      <tr><td>Ações abertas</td><td>${sa.open}</td><td>${sb.open}</td><td></td></tr>
+      <tr><td>Ações vencidas</td><td>${sa.late}</td><td>${sb.late}</td><td></td></tr>
+      <tr><td>Ações concluídas</td><td>${sa.done}</td><td>${sb.done}</td><td></td></tr>
+    </tbody></table>
+    <div class="hint" style="margin-top:8px">Δ = diferença B − A em pontos percentuais. ↑ melhora · ↓ piora.</div>`;
+}
+
+/* ============================================================================
+   VISÃO 2 — EXECUÇÃO DA AUDITORIA
+   ============================================================================ */
+let metaRenderedFor = null;   // evita re-render dos campos de cabeçalho ao digitar
+function renderExec(){
+  const audit = currentAudit();
+  document.getElementById("execEmpty").classList.toggle("hidden", !!audit);
+  document.getElementById("execRoot").classList.toggle("hidden", !audit);
+  document.getElementById("execAuditTag").textContent = audit ? (audit.meta.empresa || "(sem nome)") + " · " + (fmtDateBR(audit.meta.data) || "s/ data") : "—";
+  if (!audit) return;
+  if (metaRenderedFor !== audit.id){ renderExecMeta(audit); metaRenderedFor = audit.id; }
+  renderStations(audit);
+  renderQuestionsExec(audit);
+  renderExecFoot(audit);
+}
+
+function renderExecMeta(audit){
+  const opt = (list, cur) => list.map(o => `<option ${o === cur ? "selected" : ""}>${o}</option>`).join("");
+  document.getElementById("execMeta").innerHTML = `
+    <div class="field"><label>Empresa / Planta auditada</label><input type="text" data-meta="empresa" value="${escapeHtml(audit.meta.empresa)}" placeholder="Ex.: AutoPeças Brasil Ltda. — Planta Sorocaba"></div>
+    <div class="field"><label>CNPJ / Código do fornecedor</label><input type="text" data-meta="cnpj" value="${escapeHtml(audit.meta.cnpj)}" placeholder="12.345.678/0001-90 · F-00423"></div>
+    <div class="field"><label>Linha / Produto / Projeto</label><input type="text" data-meta="linha" value="${escapeHtml(audit.meta.linha)}" placeholder="Linha B — Coletor de admissão"></div>
+    <div class="field"><label>Data da auditoria</label><input type="date" data-meta="data" value="${escapeHtml(audit.meta.data)}"></div>
+    <div class="field"><label>Auditor líder</label><input type="text" data-meta="auditor" value="${escapeHtml(audit.meta.auditor)}"></div>
+    <div class="field"><label>Coadutor</label><input type="text" data-meta="coauditor" value="${escapeHtml(audit.meta.coauditor)}"></div>
+    <div class="field"><label>Escopo</label><input type="text" data-meta="escopo" value="${escapeHtml(audit.meta.escopo)}"></div>
+    <div class="field"><label>Tipo de auditoria</label><select data-meta="tipo">${opt(TIPO_OPTIONS, audit.meta.tipo)}</select></div>
+    <div class="field"><label>Status</label><select data-meta="status">${opt(STATUS_OPTIONS, audit.meta.status)}</select></div>`;
+}
+
+function renderStations(audit){
+  const m = resultsFor(audit);
+  const chips = audit.stations.map(st => {
+    const d = m.byStation[st.id] ? m.byStation[st.id].deg : null;
+    return `<span class="station-chip" data-stid="${st.id}">
+      <span title="${escapeHtml(st.name)}">${escapeHtml(st.name)}${d !== null ? ` · ${fmtPct(d)}` : ""}</span>
+      <button type="button" class="st-ren" title="Renomear">✎</button>
+      <button type="button" class="st-dup" title="Duplicar estação (com avaliações)">⧉</button>
+      <button type="button" class="st-del" title="Remover estação">✕</button>
+    </span>`;
+  }).join("");
+  document.getElementById("execStations").innerHTML =
+    `<span style="font-size:13px;font-weight:700">⚙ Estações / operações de trabalho — <span class="hint">todo o elemento P6 (P6.1–P6.6) é avaliado por estação</span></span>
+     <button class="btn btn-sm" id="btnAddStation">＋ Nova estação</button>
+     <div class="chips" style="width:100%">${chips || `<span class="hint">Nenhuma estação — adicione ao menos uma para avaliar P6.</span>`}</div>`;
+}
+
+/* filtros do questionário */
+function passesExecFilters(q, stId, audit){
+  const a = getAns(audit, q.c, stId);
+  if (ui.exec.elem !== "ALL" && q.sub !== ui.exec.elem) return false;
+  if (ui.exec.fill === "pend" && a.score !== null) return false;
+  if (ui.exec.fill === "aval" && a.score === null) return false;
+  if (ui.exec.score !== "all"){
+    if (ui.exec.score === "na"){ if (a.score !== "NA") return false; }
+    else if (ui.exec.score === "le4"){ if (!(a.score === "0" || a.score === "4")) return false; }
+    else if (a.score !== ui.exec.score) return false;
+  }
+  const s = ui.exec.q.trim().toLowerCase();
+  if (s){
+    const hay = [q.c, q.t, q.cr.join(" "), a.ev, a.nc, a.act, a.resp, a.risk,
+                 stId ? stationName(audit, stId) : ""].join(" ").toLowerCase();
+    if (!hay.includes(s)) return false;
+  }
+  return true;
+}
+
+function qCardHtml(audit, q, stId){
+  const a = getAns(audit, q.c, stId);
+  const key = ansKey(q.c, stId);
+  const scCls = a.score === null ? "sc-NA" : "sc-" + a.score;
+  const seg = SCORES.map(s => `<button type="button" class="seg-opt2 ${a.score === s ? "sel-" + s : ""}" data-score="${s}"
+      title="${s === "NA" ? "Não aplicável — excluída do cálculo" : "Nota " + s}">${s === "NA" ? "N/A" : s}</button>`).join("");
+  const riskSel = RISK_OPTIONS.map(r => `<option value="${r}" ${a.risk === r ? "selected" : ""}>${r || "— selecione —"}</option>`).join("");
+  const actSel  = ACT_OPTIONS.map(r => `<option value="${r}" ${a.actStatus === r ? "selected" : ""}>${r || "— status da ação —"}</option>`).join("");
+  const starOn = a.star === null ? !!q.star : !!a.star;
+  const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+  return `<article class="q-card ${scCls}" data-key="${key}">
+    <div class="q-head">
+      <span class="q-code">${q.c}</span>
+      <button type="button" class="star-toggle ${starOn ? "on" : ""}" data-role="star" title="Alternar questão especial (★)">${starOn ? "★" : "☆"}</button>
+      ${stId ? `<span class="tag">${escapeHtml(stationName(audit, stId))}</span>` : ""}
+      ${late ? `<span class="tag tag-red" title="Prazo vencido e ação não concluída">Atrasada</span>` : ""}
+      <span class="score-badge ${a.score === null ? "sb-NA" : "sb-" + a.score}">${a.score === null ? "—" : (a.score === "NA" ? "N/A" : a.score)}</span>
+    </div>
+    <p class="q-text">${escapeHtml(q.t)}</p>
+    <details><summary>Critérios mínimos de avaliação (${q.cr.length})</summary>
+      <ul>${q.cr.map(c => `<li>${escapeHtml(c)}</li>`).join("")}</ul></details>
+    <div class="seg" role="group" aria-label="Nota ${q.c}"><span class="seg-label">Nota:</span>${seg}</div>
+    <div class="q-grid">
+      <div class="field full"><label>Evidências objetivas / constatações</label>
+        <textarea data-f="ev" placeholder="O que foi verificado, documentos amostrados, entrevistas…">${escapeHtml(a.ev)}</textarea></div>
+      <div class="field"><label>Não conformidades / desvios</label>
+        <textarea data-f="nc" placeholder="Desvio identificado em relação ao requisito…">${escapeHtml(a.nc)}</textarea></div>
+      <div class="field"><label>Risco / criticidade</label><select data-f="risk">${riskSel}</select></div>
+      <div class="field full"><label>Ação corretiva imediata / planejada</label>
+        <textarea data-f="act" placeholder="Contenção imediata e ação permanente…">${escapeHtml(a.act)}</textarea></div>
+      <div class="field"><label>Responsável</label><input type="text" data-f="resp" value="${escapeHtml(a.resp)}" placeholder="Nome / área"></div>
+      <div class="field"><label>Prazo</label><input type="date" data-f="due" value="${escapeHtml(a.due)}"></div>
+      <div class="field"><label>Status da ação</label><select data-f="actStatus">${actSel}</select></div>
+    </div>
+  </article>`;
+}
+
+function renderQuestionsExec(audit){
+  const root = document.getElementById("questionsRoot");
+  const m = resultsFor(audit);
+  let html = "";
+
+  /* P5 — uma vez por auditoria */
+  const p5 = QUESTION_BANK.filter(q => q.sub === "P5" && passesExecFilters(q, null, audit))
+                          .map(q => qCardHtml(audit, q, null)).join("");
+  html += execGroup("P5", ELEMENT_TITLES.P5, p5, m.deg.P5, m.stats.P5);
+
+  /* P6 — blocos por estação com subgrupos P6.1–P6.6 */
+  for (const st of audit.stations){
+    let stHtml = "";
+    for (const sub of SUB_ORDER){
+      const cards = QUESTION_BANK.filter(q => q.sub === sub && passesExecFilters(q, st.id, audit))
+                                 .map(q => qCardHtml(audit, q, st.id)).join("");
+      if (!cards) continue;
+      const stSub = m.byStation[st.id].subs[sub];
+      stHtml += `<div class="sub-head" data-subhead="${st.id}:${sub}">
+          <span>${SUB_TITLES[sub]}</span>
+          <span class="hint">Avaliadas ${stSub.evaluated}/${stSub.evaluated + stSub.pending}</span>
+          ${stSub.deg !== null ? `<span style="margin-left:auto;color:var(--${stSub.deg>=90?"good":stSub.deg>=80?"warn":"bad"})">Grau: ${fmtPct(stSub.deg)}</span>` : ""}
+        </div>` + cards;
+    }
+    if (!stHtml) continue;
+    const stDeg = m.byStation[st.id].deg;
+    html += `<div class="station-block">
+      <div class="station-head" data-sthead="${st.id}">
+        <h3>⚙ ${escapeHtml(st.name)}</h3>
+        <span class="hint">Elemento P6 desta estação</span>
+        ${stDeg !== null ? `<span style="margin-left:auto;font-weight:700;color:var(--${stDeg>=90?"good":stDeg>=80?"warn":"bad"})">Grau da estação: ${fmtPct(stDeg)}</span>` : `<span class="hint" style="margin-left:auto">sem avaliações</span>`}
+      </div>
+      ${stHtml}
+    </div>`;
+  }
+  if (ui.exec.elem === "ALL" || (ui.exec.elem.startsWith("P6"))){
+    if (!audit.stations.length){
+      html += `<div class="panel empty-state">Nenhuma estação cadastrada — adicione estações na barra “Estações” para avaliar o elemento P6.</div>`;
+    }
+  }
+
+  /* P7 — uma vez por auditoria */
+  const p7 = QUESTION_BANK.filter(q => q.sub === "P7" && passesExecFilters(q, null, audit))
+                          .map(q => qCardHtml(audit, q, null)).join("");
+  html += execGroup("P7", ELEMENT_TITLES.P7, p7, m.deg.P7, m.stats.P7);
+
+  root.innerHTML = html || `<div class="panel empty-state">Nenhuma questão corresponde aos filtros aplicados.</div>`;
+  updateExecProgress(audit);
+}
+function execGroup(key, title, cards, deg, stats){
+  if (!cards) return "";
+  return `<div class="q-group" data-group="${key}">
+    <div class="station-head" data-grouphead="${key}">
+      <h3>${title}</h3>
+      <span class="hint">Avaliadas ${stats.evaluated}/${stats.evaluated + stats.pending}</span>
+      ${deg !== null ? `<span style="margin-left:auto;font-weight:700;color:var(--${deg>=90?"good":deg>=80?"warn":"bad"})">Grau: ${fmtPct(deg)}</span>` : ""}
+    </div>${cards}</div>`;
+}
+
+function updateExecProgress(audit){
+  const m = resultsFor(audit);
+  const tot = totalInstances(audit);
+  const pct = m.stats.EG.evaluated ? (m.stats.EG.evaluated / tot) * 100 : 0;
+  document.getElementById("eProgress").textContent =
+    `Avaliadas ${m.stats.EG.evaluated}/${tot} (${fmtPct(pct)}) · Pendentes ${m.stats.EG.pending} · EG ${fmtPct(m.deg.EG)} · Classificação ${m.cls.final || "—"}`;
+}
+
+/* re-render leve e idempotente dos graus nos cabeçalhos após mudança de nota/estrela */
+function refreshExecHeads(){
+  const audit = currentAudit();
+  if (!audit) return;
+  const m = resultsFor(audit);
+  const degSpan = d => d !== null
+    ? `<span style="margin-left:auto;font-weight:700;color:var(--${d>=90?"good":d>=80?"warn":"bad"})">Grau: ${fmtPct(d)}</span>`
+    : `<span class="hint" style="margin-left:auto">sem avaliações</span>`;
+
+  /* cabeçalhos de grupos globais (P5/P7) */
+  document.querySelectorAll("[data-grouphead]").forEach(el => {
+    const key = el.dataset.grouphead;
+    const stats = key === "P5" ? m.stats.P5 : m.stats.P7;
+    const deg   = key === "P5" ? m.deg.P5   : m.deg.P7;
+    const title = key === "P5" ? ELEMENT_TITLES.P5 : ELEMENT_TITLES.P7;
+    el.innerHTML = `<h3>${title}</h3>
+      <span class="hint">Avaliadas ${stats.evaluated}/${stats.evaluated + stats.pending}</span>${degSpan(deg)}`;
+  });
+  /* cabeçalhos de estação */
+  document.querySelectorAll("[data-sthead]").forEach(el => {
+    const d = m.byStation[el.dataset.sthead] ? m.byStation[el.dataset.sthead].deg : null;
+    el.innerHTML = `<h3>⚙ ${escapeHtml(stationName(audit, el.dataset.sthead))}</h3>
+      <span class="hint">Elemento P6 desta estação</span>${degSpan(d)}`;
+  });
+  /* subcabeçalhos por estação/subelemento */
+  document.querySelectorAll("[data-subhead]").forEach(el => {
+    const parts = el.dataset.subhead.split(":");
+    const stId = parts[0], sub = parts[1];
+    const stSub = m.byStation[stId] && m.byStation[stId].subs[sub];
+    if (!stSub) return;
+    el.innerHTML = `<span>${SUB_TITLES[sub]}</span>
+      <span class="hint">Avaliadas ${stSub.evaluated}/${stSub.evaluated + stSub.pending}</span>` +
+      (stSub.deg !== null ? `<span style="margin-left:auto;color:var(--${stSub.deg>=90?"good":stSub.deg>=80?"warn":"bad"})">Grau: ${fmtPct(stSub.deg)}</span>` : "");
+  });
+  updateExecProgress(audit);
+  renderStations(audit);
+  document.getElementById("execAuditTag").textContent = (audit.meta.empresa || "(sem nome)") + " · " + (fmtDateBR(audit.meta.data) || "s/ data");
+  updateSidebarCounts();
+}
+
+function renderExecFoot(audit){
+  const m = resultsFor(audit);
+  const c = m.cls;
+  document.getElementById("execFoot").innerHTML =
+    `<strong>Nota metodológica:</strong> escala 10·8·6·4·0 (sem intermediários). Grau = Σ pontos ÷ Σ máximos das questões avaliadas (pendentes e N/A fora do denominador).
+     Base: <strong>A ≥ 90%</strong>, <strong>B ≥ 80% e &lt; 90%</strong>, <strong>C &lt; 80%</strong>.
+     Rebaixamento por limitação: nota 4 ou elemento/subelemento &lt; 80% limita a <strong>B</strong>; nota 0 ou &lt; 70% limita a <strong>C</strong> —
+     motivo(s): ${c.reasonsC.length || c.reasonsB.length ? (c.reasonsC.concat(c.reasonsB).join(" ") || "—") : "nenhum limite acionado"}.
+     Elemento P6 avaliado por estação (P6.1–P6.6). Banco de questões: adaptação livre do catálogo VDA 6.3 — o volume oficial VDA é a referência normativa.`;
+}
+
+/* ---------------- estações: criar / renomear / duplicar / remover --------- */
+function addStation(){
+  const audit = currentAudit(); if (!audit) return;
+  const n = audit.stations.length + 1;
+  audit.stations.push({ id: "st" + Date.now().toString(36) + Math.floor(Math.random()*1e3), name: `OP ${n*10} — Estação ${n}` });
+  touch(audit); renderStations(audit); renderQuestionsExec(audit);
+}
+function renameStation(stId){
+  const audit = currentAudit(); if (!audit) return;
+  const st = audit.stations.find(s => s.id === stId); if (!st) return;
+  const name = prompt("Nome da estação/operação:", st.name);
+  if (name === null) return;
+  st.name = name.trim() || st.name;
+  touch(audit); renderStations(audit); renderQuestionsExec(audit);
+}
+function duplicateStation(stId){
+  const audit = currentAudit(); if (!audit) return;
+  const st = audit.stations.find(s => s.id === stId); if (!st) return;
+  const name = prompt("Nome da nova estação (cópia):", st.name + " (cópia)");
+  if (name === null) return;
+  const newId = "st" + Date.now().toString(36) + Math.floor(Math.random()*1e3);
+  audit.stations.push({ id: newId, name: name.trim() || st.name + " (cópia)" });
+  for (const q of QUESTION_BANK){
+    if (!q.ps) continue;
+    const src = audit.answers[q.c + "@" + stId];
+    if (src) audit.answers[q.c + "@" + newId] = JSON.parse(JSON.stringify(src));
+  }
+  touch(audit); renderStations(audit); renderQuestionsExec(audit);
+  toast("Estação duplicada com as avaliações copiadas.");
+}
+function removeStation(stId){
+  const audit = currentAudit(); if (!audit) return;
+  const st = audit.stations.find(s => s.id === stId); if (!st) return;
+  if (!confirm(`Remover a estação "${st.name}" e todas as suas avaliações de P6?`)) return;
+  audit.stations = audit.stations.filter(s => s.id !== stId);
+  for (const k of Object.keys(audit.answers)){ if (k.endsWith("@" + stId)) delete audit.answers[k]; }
+  touch(audit); renderStations(audit); renderQuestionsExec(audit);
+  toast("Estação removida.");
+}
+
+/* ============================================================================
+   VISÃO 3 — DASHBOARD & KPIs (Chart.js + fallback canvas)
+   ============================================================================ */
+let charts = {};
+/* cores das notas conforme referência visual — ordem 10, 8, 6, 4, 0, N/A */
+const SCORE_COLORS = ["#2f9e44", "#5cb85c", "#f0a12b", "#f44336", "#d32f2f", "#6c757d"];
+function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888"; }
+function destroyCharts(){ for (const k in charts){ try{ charts[k].destroy(); }catch(e){} delete charts[k]; } }
+
+/* plugin Chart.js: linhas de referência verticals 70/80/90 no gráfico de barras */
+const refLinesPlugin = {
+  id: "refLines",
+  afterDatasetsDraw(chart){
+    if (!chart.options.scales || !chart.options.scales.x) return;
+    const xs = chart.scales.x, area = chart.chartArea;
+    if (!area) return;
+    const lines = [[90, cssVar("--good"), "A ≥ 90%"], [80, cssVar("--warn"), "B ≥ 80%"], [70, "#e5534b", "70%"]];
+    const ctx = chart.ctx;
+    ctx.save();
+    for (const [v, color, lbl] of lines){
+      const x = xs.getPixelForValue(v);
+      if (x < area.left || x > area.right) continue;
+      ctx.setLineDash([5,4]); ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x, area.top); ctx.lineTo(x, area.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = color; ctx.font = "700 10px 'Segoe UI',sans-serif"; ctx.textAlign = "left";
+      ctx.fillText(lbl, Math.min(x + 4, area.right - 52), area.top + 9);
+    }
+    ctx.restore();
+  }
+};
+
+function degColor(v){
+  if (v === null || v === undefined) return cssVar("--na");
+  return v >= 90 ? cssVar("--good") : v >= 80 ? cssVar("--warn") : cssVar("--bad");
+}
+
+function renderDash(){
+  const sel = document.getElementById("dAuditSel");
+  sel.innerHTML = db.audits.map(a =>
+    `<option value="${a.id}" ${(ui.dash.audit || currentAuditId) === a.id ? "selected" : ""}>
+      ${escapeHtml(a.meta.empresa || "(sem nome)")} — ${fmtDateBR(a.meta.data) || "s/ data"} — ${escapeHtml(a.meta.tipo)}</option>`).join("");
+  if (!db.audits.length){
+    sel.innerHTML = `<option>Sem auditorias na base</option>`;
+    document.getElementById("dashEmpty").classList.remove("hidden");
+    document.getElementById("dashRoot").classList.add("hidden");
+    return;
+  }
+  const audit = getAudit(ui.dash.audit) || getAudit(currentAuditId) || db.audits[0];
+  ui.dash.audit = audit.id;
+  const m = resultsFor(audit);
+  document.getElementById("dashEmpty").classList.toggle("hidden", m.stats.EG.evaluated > 0);
+  document.getElementById("dashRoot").classList.toggle("hidden", m.stats.EG.evaluated === 0);
+  if (!m.stats.EG.evaluated) return;
+  document.getElementById("dScopeNote").textContent =
+    `Escopo: ${audit.meta.escopo || "P5–P7"} · ${m.stats.EG.evaluated}/${totalInstances(audit)} questões avaliadas`;
+
+  /* ---- KPIs ---- */
+  const st = actionStats(audit, m);
+  const concl = (m.stats.EG.evaluated / totalInstances(audit)) * 100;
+  const clsBadge = (cls) => `<span class="class-badge ${cls ? "class-" + cls : "class-none"}">${cls || "—"}</span>`;
+  const kpi = (label, deg, sub) => `<div class="kpi ${degreeClass(deg)}">
+      <div class="k-label">${label}</div><div class="k-value">${fmtPct(deg)}</div><div class="k-sub">${sub}</div></div>`;
+  document.getElementById("kpiGrid").innerHTML =
+    kpi("Grau Global (EG)", m.deg.EG, `Resultado estatístico: ${m.cls.base || "—"}`) +
+    kpi("P5 — Fornecedores", m.deg.P5, `${m.stats.P5.evaluated}/7 avaliadas`) +
+    kpi("P6 — Produção (média de " + audit.stations.length + " estação(ões))", m.deg.P6, `${m.stats.P6.evaluated} avaliações · P6.1–P6.6 por estação`) +
+    kpi("P7 — Atendimento", m.deg.P7, `${m.stats.P7.evaluated}/5 avaliadas`) +
+    `<div class="kpi ${m.cls.final === "A" ? "ok" : m.cls.final === "B" ? "mid" : m.cls.final === "C" ? "low" : ""}">
+      <div class="k-label">Classificação Final</div>
+      <div class="k-value">${clsBadge(m.cls.final)}${m.cls.rebaixada ? `<span class="tag tag-red">Rebaixada</span>` : ""}</div>
+      <div class="k-sub">${m.cls.limited ? "limitada por regras de rebaixamento" : "conforme resultado estatístico"}</div></div>` +
+    `<div class="kpi ${concl >= 100 ? "ok" : concl >= 50 ? "mid" : "low"}">
+      <div class="k-label">% Conclusão da Auditoria</div>
+      <div class="k-value">${fmtPct(concl)}</div>
+      <div class="progress"><i style="width:${Math.min(100, concl)}%"></i></div>
+      <div class="k-sub">${m.stats.EG.evaluated}/${totalInstances(audit)} questões preenchidas</div></div>` +
+    `<div class="kpi ${st.total ? "mid" : "ok"}">
+      <div class="k-label">NCs / Ações Críticas</div>
+      <div class="k-value">${st.total}</div>
+      <div class="k-sub">achados: nota ≤ 6, ★ &lt; 10 ou NC registrada</div></div>` +
+    `<div class="kpi ${st.late ? "low" : "ok"}">
+      <div class="k-label">Ações Abertas / Vencidas</div>
+      <div class="k-value"><span>${st.open}</span><span style="color:var(--bad)">${st.late ? "· " + st.late + " vencidas" : ""}</span></div>
+      <div class="k-sub">${st.done} concluída(s)</div></div>`;
+
+  /* ---- alerta de rebaixamento ---- */
+  const box = document.getElementById("dashAlert");
+  if (m.cls.limited || (m.cls.reasonsC.length || m.cls.reasonsB.length)){
+    const isC = m.cls.final === "C";
+    box.innerHTML = `<div class="alert-box ${isC ? "" : "warn"}">
+      <h3>${isC ? "⚠" : "◑"} ${m.cls.limited ? "Rebaixamento aplicado" : "Limite de classificação acionado"} — resultado estatístico ${m.cls.base} → classificação final <strong>${m.cls.final}</strong></h3>
+      <ul>${m.cls.reasonsC.concat(m.cls.reasonsB).map(r => `<li>${r}</li>`).join("")}</ul></div>`;
+  } else box.innerHTML = "";
+
+  buildCharts(audit, m);
+}
+
+/* ---------------- construção dos gráficos ---------------------------------- */
+function buildCharts(audit, m){
+  destroyCharts();
+  const cvE = document.getElementById("chartElems"), cvD = document.getElementById("chartDist"),
+        cvR = document.getElementById("chartRadar"), cvV = document.getElementById("chartEvo");
+
+  if (typeof Chart === "undefined"){
+    /* fallback offline: barras desenhadas manualmente; radar/evolução com aviso */
+    const labels = ["P5","P6.1","P6.2","P6.3","P6.4","P6.5","P6.6","P6","P7","EG"];
+    const values = [m.deg.P5, ...SUB_ORDER.map(s=>m.deg[s]), m.deg.P6, m.deg.P7, m.deg.EG];
+    drawFallbackBars(cvE, labels, values, true);
+    drawFallbackBars(cvD, ["10","8","6","4","0","N/A"],
+      [m.dist["10"], m.dist["8"], m.dist["6"], m.dist["4"], m.dist["0"], m.dist["NA"]], false);
+    drawFallbackMsg(cvR, "Radar de estações requer Chart.js (CDN indisponível neste momento).");
+    drawFallbackMsg(cvV, "Evolução histórica requer Chart.js (CDN indisponível neste momento).");
+    return;
+  }
+
+  const C = { text:cssVar("--text"), muted:cssVar("--muted"), grid:cssVar("--border2"), border:cssVar("--border"),
+              accent:cssVar("--accent"), good:cssVar("--good"), warn:cssVar("--warn"), bad:cssVar("--bad"), na:cssVar("--na") };
+  Chart.defaults.color = C.text;
+  Chart.defaults.font.family = "'Segoe UI',Roboto,Arial,sans-serif";
+
+  /* 1 — grau por elemento/subelemento (barras horizontais + linhas 70/80/90) */
+  const eLabels = ["P5","P6.1","P6.2","P6.3","P6.4","P6.5","P6.6","P6","P7","EG"];
+  const eValues = [m.deg.P5, ...SUB_ORDER.map(s=>m.deg[s]), m.deg.P6, m.deg.P7, m.deg.EG];
+  charts.elems = new Chart(cvE, {
+    type: "bar",
+    data: { labels: eLabels, datasets: [{ data: eValues,
+      backgroundColor: eValues.map(v => degColor(v)), borderRadius: 5, maxBarThickness: 22 }] },
+    options: { indexAxis: "y", responsive: true, maintainAspectRatio: false,
+      scales: { x: { min:0, max:100, grid:{color:C.grid}, ticks:{callback:v=>v+"%"} },
+                y: { grid:{display:false}, ticks:{font:{size:11.5}} } },
+      plugins: { legend:{display:false},
+        tooltip:{ callbacks:{ label: ctx => " Grau: " + fmtPct(ctx.parsed.x) } } } },
+    plugins: [refLinesPlugin]
+  });
+
+  /* 2 — distribuição das notas */
+  const dLabels = ["10","8","6","4","0","N/A"];
+  const dValues = [m.dist["10"], m.dist["8"], m.dist["6"], m.dist["4"], m.dist["0"], m.dist["NA"]];
+  charts.dist = new Chart(cvD, {
+    type: "bar",
+    data: { labels: dLabels, datasets: [{ data: dValues, label:"Questões",
+      backgroundColor: SCORE_COLORS.slice(), borderRadius: 5, maxBarThickness: 60 }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { y: { beginAtZero:true, grid:{color:C.grid}, ticks:{precision:0} }, x: { grid:{display:false} } },
+      plugins: { legend:{display:false},
+        title:{ display:true, text:`Distribuição das ${dValues.reduce((a,b)=>a+b,0)} questões avaliadas`, font:{size:12}, color:C.muted } } }
+  });
+
+  /* 3 — radar comparativo entre estações (P6.1–P6.6) */
+  const palette = ["#1f5aa8","#1e8e5a","#b7791f","#c0392b","#7c3aed","#0e7490","#8d6e63","#546e7a"];
+  const rLabels = ["P6.1","P6.2","P6.3","P6.4","P6.5","P6.6"];
+  const rDatasets = audit.stations.map((st, i) => ({
+    label: st.name,
+    data: SUB_ORDER.map(s => {
+      const d = m.byStation[st.id] && m.byStation[st.id].subs[s].deg;
+      return d === null ? 0 : Math.round(d * 10) / 10;
+    }),
+    borderColor: palette[i % palette.length],
+    backgroundColor: palette[i % palette.length] + "33",
+    borderWidth: 2, pointRadius: 2.5, fill: audit.stations.length === 1
+  }));
+  charts.radar = new Chart(cvR, {
+    type: "radar",
+    data: { labels: rLabels, datasets: rDatasets },
+    options: { responsive: true, maintainAspectRatio: false,
+      scales: { r: { min:0, max:100, ticks:{stepSize:20, backdropColor:"transparent", font:{size:10}},
+                     grid:{color:C.grid}, angleLines:{color:C.grid}, pointLabels:{font:{size:11}} } },
+      plugins: { legend:{ position:"bottom", labels:{ boxWidth:12, font:{size:11} } } } }
+  });
+
+  /* 4 — evolução histórica entre auditorias */
+  const withEg = db.audits.map(a => ({ a, mm: resultsFor(a) }))
+    .filter(x => x.mm.deg.EG !== null)
+    .sort((x,y) => (x.a.meta.data || x.a.createdAt).localeCompare(y.a.meta.data || y.a.createdAt));
+  if (withEg.length >= 2){
+    const lbls = withEg.map(x => (x.a.meta.empresa || "(sem nome)").slice(0,22) + " · " + (fmtDateBR(x.a.meta.data) || "s/ data"));
+    const mk = (k, color, dash) => ({ label:k,
+      data: withEg.map(x => Math.round(x.mm.deg[k] * 10) / 10),
+      borderColor: color, backgroundColor: color + "22",
+      borderDash: dash ? [6,4] : undefined, borderWidth: k === "EG" ? 3 : 1.6,
+      pointRadius: 3, tension: .3, fill: false });
+    charts.evo = new Chart(cvV, {
+      type: "line",
+      data: { labels: lbls, datasets: [mk("EG", C.accent, false), mk("P5", C.good, true), mk("P6", C.warn, true), mk("P7", "#7c3aed", true)] },
+      options: { responsive: true, maintainAspectRatio: false,
+        scales: { y: { min:0, max:100, grid:{color:C.grid}, ticks:{callback:v=>v+"%"} }, x: { grid:{display:false} } },
+        plugins: { legend:{ position:"bottom", labels:{ boxWidth:12, font:{size:11} } } } }
+    });
+  } else {
+    drawFallbackMsg(cvV, "Cadastre pelo menos duas auditorias com avaliações para visualizar a evolução histórica (EG, P5, P6, P7).");
+  }
+}
+
+/* ---------------- fallback manual (sem Chart.js / offline) ----------------- */
+function drawFallbackMsg(canvas, msg){
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 600, H = canvas.clientHeight || 300;
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = cssVar("--muted"); ctx.font = "13px 'Segoe UI',sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  wrapText(ctx, msg, W/2, H/2, W - 40, 18);
+}
+function wrapText(ctx, text, x, y, maxW, lh){
+  const words = text.split(" "); let line = "", yy = y;
+  for (const w of words){
+    const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > maxW && line){ ctx.fillText(line, x, yy); line = w; yy += lh; }
+    else line = t;
+  }
+  ctx.fillText(line, x, yy);
+}
+function drawFallbackBars(canvas, labels, values, horizontal){
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth || 600, H = canvas.clientHeight || 300;
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  const padL = horizontal ? 46 : 40, padR = 12, padT = 14, padB = 26;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  ctx.strokeStyle = cssVar("--border2"); ctx.fillStyle = cssVar("--muted"); ctx.font = "10px 'Segoe UI',sans-serif";
+  const n = labels.length;
+  if (horizontal){
+    const slot = ch / n;
+    for (let v = 0; v <= 100; v += 25){
+      const x = padL + (v/100)*cw;
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT+ch); ctx.stroke();
+      ctx.textAlign = "center"; ctx.fillText(v+"%", x, padT - 4);
+    }
+    for (const v of [90,80,70]){
+      const x = padL + (v/100)*cw;
+      ctx.save(); ctx.setLineDash([4,3]); ctx.strokeStyle = v===90?cssVar("--good"):v===80?cssVar("--warn"):"#e5534b";
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT+ch); ctx.stroke(); ctx.restore();
+    }
+    labels.forEach((lbl, i) => {
+      const val = values[i]; const y = padT + slot*i + slot*0.18;
+      const barH = slot * 0.5;
+      const w = val === null ? 2 : Math.max(2, (val/100)*cw);
+      ctx.fillStyle = degColor(val);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(padL, y, w, barH, 3); else ctx.rect(padL, y, w, barH);
+      ctx.fill();
+      ctx.fillStyle = cssVar("--text"); ctx.textAlign = "right"; ctx.fillText(lbl, padL - 6, y + barH/2 + 3);
+      ctx.textAlign = "left"; ctx.font = "600 10px 'Segoe UI'";
+      ctx.fillText(val === null ? "—" : fmtPct(val), padL + w + 4, y + barH/2 + 3);
+      ctx.font = "10px 'Segoe UI',sans-serif";
+    });
+  } else {
+    const slot = cw / n, maxV = Math.max(1, ...values.filter(v => v !== null));
+    for (let v = 0; v <= maxV; v += Math.ceil(maxV/5)){
+      const y = padT + ch - (v/maxV)*ch;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL+cw, y); ctx.stroke();
+      ctx.textAlign = "right"; ctx.fillText(String(v), padL - 5, y + 3);
+    }
+    labels.forEach((lbl, i) => {
+      const val = values[i] || 0;
+      const x = padL + slot*i + slot*0.22, bw = slot*0.56;
+      const bh = (val/maxV)*ch;
+      ctx.fillStyle = SCORE_COLORS[i] || cssVar("--na");
+      ctx.fillRect(x, padT + ch - bh, bw, Math.max(1, bh));
+      ctx.fillStyle = cssVar("--muted"); ctx.textAlign = "center"; ctx.fillText(lbl, x + bw/2, padT + ch + 14);
+      ctx.fillStyle = cssVar("--text"); ctx.fillText(String(val), x + bw/2, padT + ch - bh - 5);
+    });
+  }
+}
+
+/* ============================================================================
+   VISÃO 4 — PLANO DE AÇÃO / NÃO CONFORMIDADES
+   ============================================================================ */
+const PLANO_FILTERS = [
+  ["all","Todos"], ["le6","Nota ≤ 6"], ["star","★ < 10"], ["nc","Com NC"],
+  ["aberta","Abertas"], ["emand","Em andamento"], ["concl","Concluídas"], ["atras","Atrasadas"]
+];
+function renderAcoes(){
+  const sel = document.getElementById("aAuditSel");
+  sel.innerHTML = db.audits.map(a =>
+    `<option value="${a.id}" ${(ui.plano.audit || currentAuditId) === a.id ? "selected" : ""}>
+      ${escapeHtml(a.meta.empresa || "(sem nome)")} — ${fmtDateBR(a.meta.data) || "s/ data"}</option>`).join("");
+  if (!db.audits.length){
+    document.getElementById("acoesTableWrap").innerHTML = `<div class="empty-state">Nenhuma auditoria na base.</div>`;
+    document.getElementById("aSummary").textContent = "";
+    document.getElementById("aChips").innerHTML = "";
+    return;
+  }
+  const audit = getAudit(ui.plano.audit) || getAudit(currentAuditId) || db.audits[0];
+  ui.plano.audit = audit.id;
+  const m = resultsFor(audit);
+  let findings = findingsOf(audit, m);
+  const f = ui.plano.f;
+  if (f === "le6")   findings = findings.filter(x => x.v !== null && x.v <= 6);
+  if (f === "star")  findings = findings.filter(x => x.star && x.v !== null && x.v < 10);
+  if (f === "nc")    findings = findings.filter(x => x.ans.nc && x.ans.nc.trim());
+  if (f === "aberta")findings = findings.filter(x => !x.ans.actStatus || x.ans.actStatus === "Aberta");
+  if (f === "emand") findings = findings.filter(x => x.ans.actStatus === "Em andamento");
+  if (f === "concl") findings = findings.filter(x => x.ans.actStatus === "Concluída");
+  if (f === "atras") findings = findings.filter(x => x.late);
+
+  document.getElementById("aChips").innerHTML = PLANO_FILTERS.map(([k,l]) =>
+    `<button class="chip ${ui.plano.f === k ? "active" : ""}" data-f="${k}">${l}</button>`).join("");
+
+  const st = actionStats(audit, m);
+  document.getElementById("aSummary").textContent =
+    `${st.total} achado(s) · ${st.open} aberta(s) · ${st.late} atrasada(s) · ${st.done} concluída(s)`;
+
+  if (!findings.length){
+    document.getElementById("acoesTableWrap").innerHTML = `<div class="empty-state">Nenhum achado para o filtro atual. 🎉</div>`;
+    return;
+  }
+  const riskSel = (cur) => RISK_OPTIONS.map(r => `<option value="${r}" ${cur === r ? "selected" : ""}>${r || "—"}</option>`).join("");
+  const actSel  = (cur) => ACT_OPTIONS.map(r => `<option value="${r}" ${cur === r ? "selected" : ""}>${r || "— aberta —"}</option>`).join("");
+  const trs = findings.map(x => `<tr>
+    <td><strong>${x.q.c}</strong>${x.star ? ` <span class="star" title="Questão especial">★</span>` : ""}${x.stId ? `<br><span class="tag">${escapeHtml(stationName(audit, x.stId))}</span>` : ""}</td>
+    <td><span class="score-badge ${x.score === null ? "sb-NA" : "sb-" + x.score}">${x.score === null ? "—" : (x.score === "NA" ? "N/A" : x.score)}</span></td>
+    <td class="nc-cell">${escapeHtml(x.ans.nc || x.q.t)}</td>
+    <td><select data-ak="${x.key}" data-af="risk">${riskSel(x.ans.risk)}</select></td>
+    <td class="nc-cell"><textarea data-ak="${x.key}" data-af="act" placeholder="Ação corretiva…">${escapeHtml(x.ans.act)}</textarea></td>
+    <td><input type="text" data-ak="${x.key}" data-af="resp" value="${escapeHtml(x.ans.resp)}" placeholder="Responsável"></td>
+    <td><input type="date" data-ak="${x.key}" data-af="due" value="${escapeHtml(x.ans.due)}"></td>
+    <td>${x.late ? `<span class="tag tag-red">Atrasada</span>` : ""}<select data-ak="${x.key}" data-af="actStatus">${actSel(x.ans.actStatus)}</select></td>
+  </tr>`).join("");
+  document.getElementById("acoesTableWrap").innerHTML = `<table class="tbl act-tbl">
+    <thead><tr><th>Código</th><th>Nota</th><th>NC / Desvio</th><th>Risco</th><th>Ação corretiva</th>
+    <th>Responsável</th><th>Prazo</th><th>Status da ação</th></tr></thead><tbody>${trs}</tbody></table>`;
+}
+
+/* ============================================================================
+   RELATÓRIO A4 / PDF — montagem e gráficos de alta nitidez
+   ============================================================================ */
+let printCtx = null;   // {audit, m} usado pelas imagens de gráfico na impressão
+function buildPrint(audit){
+  const m = resultsFor(audit);
+  printCtx = { audit, m };
+  const c = m.cls;
+  const esc = escapeHtml;
+  const badgeCls = c.final ? "cls" + c.final : "";
+
+  /* quadro resumo por elemento */
+  const sumRow = (lbl, st2, bold) =>
+    `<tr class="${bold ? "pr-total" : ""}"><td>${lbl}</td><td>${st2.evaluated}</td><td>${st2.pts}</td><td>${st2.max}</td>
+     <td>${st2.deg === null ? "—" : fmtPct(st2.deg)}</td></tr>`;
+  const sumRows =
+    sumRow("P5 — Gerenciamento de Fornecedores", m.stats.P5) +
+    SUB_ORDER.map(s => sumRow(SUB_TITLES[s], m.subs[s])).join("") +
+    sumRow("<strong>P6 — Análise do Processo de Produção (média das estações)</strong>", m.stats.P6, true) +
+    sumRow("P7 — Atendimento ao Cliente / Satisfação / Serviço", m.stats.P7) +
+    sumRow("<strong>RESULTADO GLOBAL (EG)</strong>", m.stats.EG, true);
+
+  /* resultados por estação */
+  const stRows = audit.stations.map(st => {
+    const bs = m.byStation[st.id];
+    return `<tr><td>${esc(st.name)}</td>${SUB_ORDER.map(s => `<td>${bs.subs[s].deg === null ? "—" : fmtPct(bs.subs[s].deg)}</td>`).join("")}
+      <td><strong>${bs.deg === null ? "—" : fmtPct(bs.deg)}</strong></td></tr>`;
+  }).join("");
+
+  /* achados (plano de ação) */
+  const findings = findingsOf(audit, m);
+  const findRows = findings.map(x => `<tr>
+    <td><strong>${esc(x.q.c)}</strong>${x.star ? " ★" : ""}${x.stId ? `<br><span style="font-size:8pt">${esc(stationName(audit, x.stId))}</span>` : ""}</td>
+    <td class="pr-nosc">${esc(x.score === "NA" ? "N/A" : x.score || "—")}</td>
+    <td>${esc(x.q.t)}</td><td>${esc(x.ans.nc || "—")}</td><td>${esc(x.ans.risk || "—")}</td>
+    <td>${esc(x.ans.act || "—")}</td><td>${esc(x.ans.resp || "—")}</td>
+    <td>${esc(fmtDateBR(x.ans.due) || "—")}</td><td>${esc(x.ans.actStatus || (x.late ? "Atrasada" : "Aberta"))}</td></tr>`).join("");
+
+  /* checklist completo (opcional) */
+  let checklist = "";
+  if (db.settings.includeFullChecklist){
+    const rows = [];
+    const push = (it) => {
+      const a = it.ans;
+      rows.push(`<tr><td>${esc(it.q.c)}</td><td>${it.stId ? esc(stationName(audit, it.stId)) : "—"}</td>
+        <td>${a.score === null ? "—" : esc(a.score)}</td><td>${a.score === "NA" || a.score === null ? "—" : SCORE_VAL[a.score]}</td>
+        <td>${esc(it.q.t)}</td><td>${esc(a.ev || "—")}</td><td>${esc(a.nc || "—")}</td></tr>`);
+    };
+    forEachInstance(audit, push);
+    checklist = `<h2>Checklist completo — todas as questões</h2>
+      <table class="pr-tbl"><tr><th>Código</th><th>Estação</th><th>Nota</th><th>Pts</th><th>Requisito</th><th>Evidências</th><th>NC / Desvio</th></tr>${rows.join("")}</table>`;
+  }
+
+  document.getElementById("printArea").innerHTML = `
+    <h1>Relatório de Auditoria de Processo — VDA 6.3</h1>
+    <div style="font-size:9.5pt">Elementos P5 · P6 · P7 — escopo: ${esc(audit.meta.escopo || "P5 – P7")}</div>
+    <div class="pr-badges">
+      ${c.final ? `<span class="pr-badge ${badgeCls}">Classificação ${c.final}</span>` : `<span class="pr-badge">Sem avaliação</span>`}
+      ${c.rebaixada ? `<span class="pr-badge reb">Rebaixada (${c.base} → ${c.final})</span>` : ""}
+      <span class="pr-badge">${esc(audit.meta.tipo)}</span>
+      <span class="pr-badge">${esc(audit.meta.status)}</span>
+      <span class="pr-badge">EG ${m.deg.EG === null ? "—" : fmtPct(m.deg.EG)}</span>
+      <span class="pr-badge">P6 médio de ${audit.stations.length} estação(ões)</span>
+    </div>
+    <table class="pr-tbl">
+      <tr><td style="width:34mm"><strong>Empresa / Planta</strong></td><td>${esc(audit.meta.empresa || "—")}</td>
+          <td style="width:26mm"><strong>Data</strong></td><td>${fmtDateBR(audit.meta.data) || "—"}</td></tr>
+      <tr><td><strong>CNPJ / Fornecedor</strong></td><td>${esc(audit.meta.cnpj || "—")}</td>
+          <td><strong>Auditor líder</strong></td><td>${esc(audit.meta.auditor || "—")}</td></tr>
+      <tr><td><strong>Linha / Produto</strong></td><td>${esc(audit.meta.linha || "—")}</td>
+          <td><strong>Coadutor</strong></td><td>${esc(audit.meta.coauditor || "—")}</td></tr>
+    </table>
+
+    <h2>KPIs principais</h2>
+    <table class="pr-tbl">
+      <tr><th>EG</th><th>P5</th><th>P6</th><th>P7</th><th>Conclusão</th><th>NCs/Ações</th><th>Abertas</th><th>Vencidas</th></tr>
+      <tr><td><strong>${fmtPct(m.deg.EG)}</strong></td><td>${fmtPct(m.deg.P5)}</td><td>${fmtPct(m.deg.P6)}</td><td>${fmtPct(m.deg.P7)}</td>
+        <td>${fmtPct((m.stats.EG.evaluated/totalInstances(audit))*100)}</td>
+        <td>${actionStats(audit, m).total}</td><td>${actionStats(audit, m).open}</td><td>${actionStats(audit, m).late}</td></tr>
+    </table>
+
+    <h2>Quadro resumo de notas</h2>
+    <table class="pr-tbl">
+      <tr><th>Elemento / Subelemento</th><th>Avaliadas</th><th>Pontos</th><th>Máx.</th><th>Grau de atendimento</th></tr>
+      ${sumRows}
+    </table>
+
+    <h2>Resultados por estação (P6)</h2>
+    <table class="pr-tbl">
+      <tr><th>Estação</th>${SUB_ORDER.map(s => `<th>${s}</th>`).join("")}<th>P6 da estação</th></tr>
+      ${stRows}
+    </table>
+
+    <table class="pr-tbl" style="margin-top:2.5mm">
+      <tr><th>Resultado estatístico</th><th>Limites acionados</th><th>Classificação final</th></tr>
+      <tr><td>${c.base || "—"}</td><td>${(c.reasonsC.length || c.reasonsB.length) ? "Sim" : "Não"}</td>
+        <td><strong>${c.final || "—"}</strong></td></tr>
+    </table>
+    ${(c.reasonsC.length || c.reasonsB.length) ? `<div class="pr-alert">
+      <h3>⚠ Regras de rebaixamento aplicadas</h3>
+      <ul>${c.reasonsC.concat(c.reasonsB).map(r => `<li>${r}</li>`).join("")}</ul></div>` : ""}
+
+    <div class="pr-chart"><div class="cap">Grau de atendimento por elemento (%):</div><img data-chartimg="elems" alt="Gráfico por elemento"></div>
+    <div class="pr-chart"><div class="cap">Distribuição das notas:</div><img data-chartimg="dist" alt="Distribuição das notas"></div>
+
+    <h2>Achados, não conformidades e plano de ação</h2>
+    ${findings.length ? `<table class="pr-tbl">
+      <tr><th>Código</th><th>Nota</th><th>Requisito</th><th>NC / Desvio</th><th>Risco</th><th>Ação corretiva</th><th>Responsável</th><th>Prazo</th><th>Status</th></tr>
+      ${findRows}</table>` : `<div style="font-size:9.5pt">Nenhum achado (todas as questões avaliadas com nota ≥ 8, sem ★ &lt; 10 e sem NC registrada).</div>`}
+
+    ${checklist}
+
+    <div class="pr-sign">
+      <div class="sig-box"><div class="sig-name">${esc(audit.meta.auditor || "Auditor Líder")}</div>
+        <div>Auditor Líder</div><div style="margin-top:2mm">Assinatura: ____________________</div>
+        <div>Data: ____/____/________</div></div>
+      <div class="sig-box"><div class="sig-name">${esc(audit.meta.coauditor || "Coadutor")}</div>
+        <div>Coadutor</div><div style="margin-top:2mm">Assinatura: ____________________</div>
+        <div>Data: ____/____/________</div></div>
+      <div class="sig-box"><div class="sig-name">Representante da Área / Fornecedor</div>
+        <div>Nome e função: ________________</div><div style="margin-top:2mm">Assinatura: ____________________</div>
+        <div>Data: ____/____/________</div></div>
+    </div>
+    <div class="pr-foot">Metodologia VDA 6.3: escala 10·8·6·4·0; grau = Σ pontos ÷ Σ máximos das questões avaliadas; base A ≥ 90% · B ≥ 80% · C &lt; 80%.
+      Rebaixamento por limitação: nota 4 ou elemento/subelemento &lt; 80% limita a B; nota 0 ou &lt; 70% limita a C. P6 avaliado por estação.
+      Banco de questões: adaptação livre do catálogo VDA 6.3 — o volume oficial VDA é a referência normativa.</div>`;
+}
+
+/* converte os gráficos em imagens de alta resolução para o PDF */
+function fillPrintCharts(){
+  document.querySelectorAll("#printArea img[data-chartimg]").forEach(img => {
+    const key = img.dataset.chartimg;
+    if (charts[key]){ img.src = charts[key].toBase64Image(); return; }
+    /* fallback: redesenha em canvas offscreen de alta resolução */
+    const cv = document.createElement("canvas");
+    cv.width = 1600; cv.height = 760;
+    if (printCtx){
+      const { audit, m } = printCtx;
+      if (key === "elems"){
+        const labels = ["P5","P6.1","P6.2","P6.3","P6.4","P6.5","P6.6","P6","P7","EG"];
+        const values = [m.deg.P5, ...SUB_ORDER.map(s=>m.deg[s]), m.deg.P6, m.deg.P7, m.deg.EG];
+        drawFallbackBars(cv, labels, values, true);
+      } else {
+        drawFallbackBars(cv, ["10","8","6","4","0","N/A"],
+          [m.dist["10"], m.dist["8"], m.dist["6"], m.dist["4"], m.dist["0"], m.dist["NA"]], false);
+      }
+    }
+    img.src = cv.toDataURL("image/png");
+  });
+}
+function doPrint(){
+  const audit = currentAudit();
+  if (!audit){ toast("Abra uma auditoria para imprimir o relatório."); return; }
+  buildPrint(audit);
+  fillPrintCharts();
+  window.print();
+}
+
+/* ============================================================================
+   EXPORTAÇÃO / IMPORTAÇÃO (JSON e CSV)
+   ============================================================================ */
+function stampForFile(audit){
+  const d = audit.meta.data || new Date().toISOString().slice(0,10);
+  const emp = (audit.meta.empresa || "auditoria").replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40);
+  return `${emp}_${d}`;
+}
+function downloadFile(content, filename, mime){
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+}
+function csvField(v){
+  const s = String(v == null ? "" : v);
+  return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function exportDbJSON(){
+  downloadFile(JSON.stringify({ version:2, seq:db.seq, settings:db.settings, audits:db.audits }, null, 2),
+    `vda63_base_${todayISO()}.json`, "application/json;charset=utf-8");
+  toast("Base completa exportada (JSON).");
+}
+function exportAuditJSON(audit){
+  downloadFile(JSON.stringify({ version:2, audit }, null, 2),
+    `vda63_${stampForFile(audit)}.json`, "application/json;charset=utf-8");
+  toast("Auditoria exportada (JSON individual).");
+}
+function importFile(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      const obj = JSON.parse(reader.result);
+      if (obj && Array.isArray(obj.audits)){
+        if (!confirm(`Importar base com ${obj.audits.length} auditoria(s)? A base atual (${db.audits.length}) será substituída.`)) return;
+        db = { version:2, seq: obj.seq || obj.audits.length + 1,
+               settings: Object.assign({ theme:"light", decimalMode:"0,0", includeFullChecklist:true }, obj.settings || {}),
+               audits: obj.audits };
+        db.audits.forEach(a => dirtyIds.add(a.id));   // base importada sobe para a nuvem
+        currentAuditId = db.audits.length ? db.audits[0].id : null;
+        saveDb(); renderCentral(); switchView("central");
+        toast("Base importada com sucesso.");
+        return;
+      }
+      const audit = obj.audit || obj;    // auditoria individual (novo formato ou formato v1)
+      if (!audit || !audit.answers) throw new Error("formato");
+      if (!confirm(`Importar a auditoria "${(audit.meta && audit.meta.empresa) || "(sem nome)"}" para a base?`)) return;
+      const a = newAudit({ meta: Object.assign({}, audit.meta || {}) });
+      a.stations = Array.isArray(audit.stations) && audit.stations.length ? audit.stations : a.stations;
+      a.answers = audit.answers || {};
+      dirtyIds.add(a.id);                              // auditoria importada sobe para a nuvem
+      currentAuditId = a.id;
+      markDirty(); renderCentral(); switchView("central");
+      toast("Auditoria importada e adicionada à base.");
+    }catch(e){
+      alert("Arquivo inválido: não é um backup VDA 6.3 válido.");
+    }
+  };
+  reader.readAsText(file, "utf-8");
+}
+
+/* CSV detalhado de uma auditoria (; e vírgula decimal, com BOM p/ Excel) */
+function exportAuditCSV(audit){
+  const m = resultsFor(audit);
+  const rows = [];
+  rows.push(["Relatório VDA 6.3 — Auditoria de Processo"]);
+  rows.push(["Empresa/Planta", audit.meta.empresa]);
+  rows.push(["CNPJ/Código do fornecedor", audit.meta.cnpj]);
+  rows.push(["Linha/Produto/Projeto", audit.meta.linha]);
+  rows.push(["Data da auditoria", fmtDateBR(audit.meta.data)]);
+  rows.push(["Auditor líder", audit.meta.auditor]);
+  rows.push(["Coadutor", audit.meta.coauditor]);
+  rows.push(["Tipo", audit.meta.tipo], ["Status", audit.meta.status]);
+  rows.push([]);
+  rows.push(["Código","Estação","★","Elemento","Questão","Nota","Pontos","Máx.","Evidências","Não conformidades","Risco","Ação corretiva","Responsável","Prazo","Status da ação"]);
+  const push = (it) => {
+    const a = it.ans;
+    const note = a.score === null ? "" : a.score;
+    rows.push([ it.q.c, it.stId ? stationName(audit, it.stId) : "", it.star ? "★" : "", it.q.sub, it.q.t, note,
+      a.score === "NA" || a.score === null ? "" : SCORE_VAL[a.score],
+      a.score === null || a.score === "NA" ? "" : 10,
+      a.ev, a.nc, a.risk, a.act, a.resp, fmtDateBR(a.due),
+      a.late === undefined ? "" : "", a.actStatus ]);
+  };
+  forEachInstance(audit, push);
+  rows.push([]);
+  rows.push(["Resumo","","","Elemento","Avaliadas","Pontos","Máx.","Grau (%)"]);
+  const sum = (lbl, st2) => rows.push(["","","", lbl, st2.evaluated, st2.pts, st2.max, st2.deg === null ? "—" : pctVal(st2.deg)]);
+  sum("P5", m.stats.P5);
+  SUB_ORDER.forEach(s => sum(SUB_TITLES[s], m.subs[s]));
+  sum("P6 (média das estações)", m.stats.P6);
+  sum("P7", m.stats.P7);
+  sum("RESULTADO GLOBAL (EG)", m.stats.EG);
+  rows.push([]);
+  rows.push(["Resultado estatístico", m.cls.base || "—"]);
+  rows.push(["Limites de rebaixamento", (m.cls.reasonsC.concat(m.cls.reasonsB).map(x => x.replace(/<[^>]+>/g,"")).join(" | ")) || "Não"]);
+  rows.push(["Classificação final", m.cls.final || "—"]);
+  downloadFile("\uFEFF" + rows.map(r => r.map(csvField).join(";")).join("\r\n"),
+    `vda63_${stampForFile(audit)}.csv`, "text/csv;charset=utf-8");
+  toast("CSV detalhado exportado.");
+}
+/* CSV da lista de auditorias (Central) */
+function exportListCSV(){
+  const rows = [["Empresa/Planta","CNPJ","Linha/Produto","Data","Auditor","Tipo","Status","EG (%)","Base","Final","Rebaixada","Avaliadas","Total","NCs/Ações","Abertas","Vencidas","Concluídas"]];
+  for (const a of db.audits){
+    const m = resultsFor(a), s = actionStats(a, m);
+    rows.push([ a.meta.empresa, a.meta.cnpj, a.meta.linha, fmtDateBR(a.meta.data), a.meta.auditor, a.meta.tipo, a.meta.status,
+      m.deg.EG === null ? "—" : pctVal(m.deg.EG), m.cls.base || "—", m.cls.final || "—",
+      m.cls.rebaixada ? "Sim" : "Não", m.stats.EG.evaluated, totalInstances(a), s.total, s.open, s.late, s.done ]);
+  }
+  downloadFile("\uFEFF" + rows.map(r => r.map(csvField).join(";")).join("\r\n"),
+    `vda63_auditorias_${todayISO()}.csv`, "text/csv;charset=utf-8");
+  toast("Lista de auditorias exportada (CSV).");
+}
+
+/* ============================================================================
+   EVENTOS E INICIALIZAÇÃO
+   ============================================================================ */
+function updateSidebarCounts(){
+  document.getElementById("sbCountAudits").textContent = db.audits.length;
+  let open = 0;
+  for (const a of db.audits) open += actionStats(a, resultsFor(a)).open;
+  document.getElementById("sbCountActions").textContent = open;
+}
+function applyTheme(t){
+  document.documentElement.setAttribute("data-theme", t);
+  db.settings.theme = t;
+  try{ localStorage.setItem(THEME_KEY, t); }catch(e){}
+  document.getElementById("btnTheme").textContent = t === "dark" ? "☀️" : "🌙";
+  if (ui.view === "dash" && !document.getElementById("dashRoot").classList.contains("hidden")){
+    const audit = getAudit(ui.dash.audit);
+    if (audit) buildCharts(audit, resultsFor(audit));
+  }
+}
+
+function wireEvents(){
+  /* navegação lateral + mobile */
+  document.querySelector(".sb-nav").addEventListener("click", e => {
+    const b = e.target.closest(".sb-item");
+    if (b) switchView(b.dataset.view);
+  });
+  document.getElementById("btnHamb").addEventListener("click", () => {
+    document.getElementById("sidebar").classList.toggle("open");
+    document.getElementById("sbBackdrop").classList.toggle("show", document.getElementById("sidebar").classList.contains("open"));
+  });
+  document.getElementById("sbBackdrop").addEventListener("click", closeSidebar);
+  document.getElementById("btnTheme").addEventListener("click", () =>
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+
+  /* nuvem — sincronização manual com o Firestore */
+  document.getElementById("btnCloudSync").addEventListener("click", () => {
+    if (!CLOUD.ready){ toast("Nuvem indisponível agora — os dados seguem salvos neste navegador."); return; }
+    setCloud("sync");
+    flushCloud();
+    cloudPull();
+    toast("Sincronizando com o Firebase…");
+  });
+
+  /* central */
+  document.getElementById("cSearch").addEventListener("input", e => { ui.central.q = e.target.value; renderCentral(); });
+  document.getElementById("cCls").addEventListener("change", e => { ui.central.cls = e.target.value; renderCentral(); });
+  document.getElementById("cStatus").addEventListener("change", e => { ui.central.status = e.target.value; renderCentral(); });
+  document.getElementById("cFrom").addEventListener("change", e => { ui.central.from = e.target.value; renderCentral(); });
+  document.getElementById("cTo").addEventListener("change", e => { ui.central.to = e.target.value; renderCentral(); });
+  document.getElementById("btnNewAudit").addEventListener("click", createAudit);
+  document.getElementById("btnNewAudit2").addEventListener("click", createAudit);
+  document.getElementById("btnExportDb").addEventListener("click", exportDbJSON);
+  document.getElementById("btnExportList").addEventListener("click", exportListCSV);
+  document.getElementById("btnImportDb").addEventListener("click", () => document.getElementById("fileImportDb").click());
+  document.getElementById("fileImportDb").addEventListener("change", e => {
+    if (e.target.files && e.target.files[0]) importFile(e.target.files[0]);
+    e.target.value = "";
+  });
+  document.getElementById("centralTableWrap").addEventListener("click", e => {
+    const b = e.target.closest("[data-act]");
+    if (b) centralRowAction(b.dataset.act, b.dataset.id);
+  });
+
+  /* execução — cabeçalho */
+  document.getElementById("execMeta").addEventListener("input", e => {
+    const f = e.target.dataset.meta; if (!f) return;
+    const audit = currentAudit(); if (!audit) return;
+    audit.meta[f] = e.target.value;
+    touch(audit);
+    document.getElementById("execAuditTag").textContent = (audit.meta.empresa || "(sem nome)") + " · " + (fmtDateBR(audit.meta.data) || "s/ data");
+  });
+
+  /* execução — filtros */
+  document.getElementById("eSearch").addEventListener("input", e => { ui.exec.q = e.target.value; if (currentAudit()) renderQuestionsExec(currentAudit()); });
+  document.getElementById("eElem").addEventListener("change", e => { ui.exec.elem = e.target.value; if (currentAudit()) renderQuestionsExec(currentAudit()); });
+  document.getElementById("eFill").addEventListener("change", e => { ui.exec.fill = e.target.value; if (currentAudit()) renderQuestionsExec(currentAudit()); });
+  document.getElementById("eScore").addEventListener("change", e => { ui.exec.score = e.target.value; if (currentAudit()) renderQuestionsExec(currentAudit()); });
+
+  /* execução — estações */
+  document.getElementById("execStations").addEventListener("click", e => {
+    if (e.target.id === "btnAddStation"){ addStation(); return; }
+    const chip = e.target.closest(".station-chip");
+    if (!chip) return;
+    if (e.target.classList.contains("st-ren")) renameStation(chip.dataset.stid);
+    else if (e.target.classList.contains("st-dup")) duplicateStation(chip.dataset.stid);
+    else if (e.target.classList.contains("st-del")) removeStation(chip.dataset.stid);
+  });
+
+  /* execução — cartões de questão: nota, ★ e campos */
+  const qroot = document.getElementById("questionsRoot");
+  qroot.addEventListener("click", e => {
+    const audit = currentAudit(); if (!audit) return;
+    const starBtn = e.target.closest('[data-role="star"]');
+    const card = e.target.closest(".q-card");
+    if (!card) return;
+    const key = card.dataset.key;
+    const code = key.split("@")[0];
+    const stId = key.includes("@") ? key.split("@")[1] : null;
+    if (starBtn){
+      const cur = getAns(audit, code, stId).star;
+      setAns(audit, code, stId, { star: cur === null ? true : !cur });
+      const on = getAns(audit, code, stId).star;
+      starBtn.classList.toggle("on", !!on);
+      starBtn.textContent = on ? "★" : "☆";
+      touch(audit);
+      return;
+    }
+    const seg = e.target.closest(".seg-opt2");
+    if (seg){
+      const s = seg.dataset.score;
+      const cur = getAns(audit, code, stId).score;
+      setAns(audit, code, stId, { score: cur === s ? null : s });   // clicar de novo limpa
+      const a = getAns(audit, code, stId);
+      card.classList.remove("sc-10","sc-8","sc-6","sc-4","sc-0","sc-NA");
+      card.classList.add(a.score === null ? "sc-NA" : "sc-" + a.score);
+      const holder = card.querySelector(".score-badge");
+      holder.className = "score-badge " + (a.score === null ? "sb-NA" : "sb-" + a.score);
+      holder.textContent = a.score === null ? "—" : (a.score === "NA" ? "N/A" : a.score);
+      card.querySelectorAll(".seg-opt2").forEach(b => {
+        b.classList.remove("sel-10","sel-8","sel-6","sel-4","sel-0","sel-NA");
+        if (b.dataset.score === a.score) b.classList.add("sel-" + a.score);
+      });
+      touch(audit); refreshExecHeads();
+      if (ui.exec.fill !== "all" || ui.exec.score !== "all") renderQuestionsExec(audit);
+    }
+  });
+  qroot.addEventListener("input", e => {
+    const f = e.target.dataset.f; if (!f) return;
+    const audit = currentAudit(); if (!audit) return;
+    const card = e.target.closest(".q-card"); if (!card) return;
+    const key = card.dataset.key;
+    setAns(audit, key.split("@")[0], key.includes("@") ? key.split("@")[1] : null, { [f]: e.target.value });
+    touch(audit);
+    /* badge “Atrasada” reage ao prazo */
+    if (f === "due"){
+      const a = getAns(audit, key.split("@")[0], key.includes("@") ? key.split("@")[1] : null);
+      const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+      let tag = card.querySelector(".tag-red");
+      if (late && !tag){ tag = document.createElement("span"); tag.className = "tag tag-red"; tag.title = "Prazo vencido e ação não concluída"; card.querySelector(".q-head").insertBefore(tag, card.querySelector(".score-badge")); }
+      if (tag) tag.textContent = "Atrasada";
+      tag && (tag.style.display = late ? "" : "none");
+    }
+  });
+
+  /* execução — barra de ferramentas */
+  /* botão Salvar Auditoria: grava imediatamente (localStorage + nuvem quando conectada) */
+  document.getElementById("btnSaveAudit").addEventListener("click", () => {
+    clearTimeout(saveTimer);
+    saveDb();
+    toast(CLOUD.ready ? "💾 Auditoria salva — sincronização com a nuvem em andamento."
+                      : "💾 Auditoria salva neste navegador (localStorage).");
+  });
+  document.getElementById("selDecimal").addEventListener("change", e => {
+    db.settings.decimalMode = e.target.value; markDirty();
+    if (currentAudit()){ renderQuestionsExec(currentAudit()); refreshExecHeads(); }
+    toast("Formato decimal: " + e.target.value.replace(".", ",") + "%");
+  });
+  document.getElementById("chkFullChecklist").addEventListener("change", e => {
+    db.settings.includeFullChecklist = e.target.checked; markDirty();
+  });
+  document.getElementById("btnExportAudit").addEventListener("click", () => { const a = currentAudit(); if (a) exportAuditJSON(a); });
+  document.getElementById("btnExportAuditCsv").addEventListener("click", () => { const a = currentAudit(); if (a) exportAuditCSV(a); });
+  document.getElementById("btnPrint").addEventListener("click", doPrint);
+
+  /* dashboard */
+  document.getElementById("dAuditSel").addEventListener("change", e => { ui.dash.audit = e.target.value; renderDash(); });
+
+  /* plano de ação */
+  document.getElementById("aAuditSel").addEventListener("change", e => { ui.plano.audit = e.target.value; renderAcoes(); });
+  document.getElementById("aChips").addEventListener("click", e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    ui.plano.f = b.dataset.f; renderAcoes();
+  });
+  document.getElementById("acoesTableWrap").addEventListener("change", e => {
+    const f = e.target.dataset.af; if (!f) return;
+    const audit = getAudit(ui.plano.audit); if (!audit) return;
+    setAns(audit, e.target.dataset.ak.split("@")[0], e.target.dataset.ak.includes("@") ? e.target.dataset.ak.split("@")[1] : null, { [f]: e.target.value });
+    touch(audit); renderAcoes(); updateSidebarCounts();
+  });
+
+  /* impressão via Ctrl+P também monta o relatório */
+  window.addEventListener("beforeprint", () => {
+    const audit = currentAudit();
+    if (audit){ buildPrint(audit); fillPrintCharts(); }
+  });
+}
+
+function init(){
+  loadDb();
+  /* restaura o contexto da última auditoria aberta */
+  if (db.settings.lastAuditId && getAudit(db.settings.lastAuditId)) currentAuditId = db.settings.lastAuditId;
+  /* tema persistido (global ou base) */
+  let t = "light";
+  try{ t = localStorage.getItem(THEME_KEY) || db.settings.theme || "light"; }catch(e){ t = db.settings.theme || "light"; }
+  document.documentElement.setAttribute("data-theme", t);
+  document.getElementById("btnTheme").textContent = t === "dark" ? "☀️" : "🌙";
+  db.settings.theme = t;
+  document.getElementById("selDecimal").value = db.settings.decimalMode || "0,0";
+  document.getElementById("chkFullChecklist").checked = !!db.settings.includeFullChecklist;
+  wireEvents();
+  updateSidebarCounts();
+  switchView("central");
+  /* conecta ao Firebase (Firestore) — se indisponível, o app segue somente local */
+  initCloud();
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
