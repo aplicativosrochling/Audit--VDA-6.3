@@ -1221,8 +1221,16 @@ const COLL_SETTINGS = "vda63_settings";
 const CLOUD = { app:null, db:null, ready:false, state:"off" };
 const dirtyIds = new Set();            // auditorias pendentes de upload
 
+let cloudWatch = null;
 function setCloud(state, detail){
   CLOUD.state = state;
+  clearTimeout(cloudWatch);
+  if (state === "sync") cloudWatch = setTimeout(() => {      // preso em "sincronizando": rede/firewall sem resposta
+    if (CLOUD.state !== "sync") return;
+    const e = document.getElementById("cloudIndicTxt");
+    if (e){ e.className = "cloud-line err"; e.textContent = "Nuvem: sem resposta do Firebase — salvo só neste navegador";
+            e.title = "O Firestore não respondeu em 20 s. Normalmente é rede/firewall/proxy bloqueando firestore.googleapis.com. Clique no indicador 'Salvo' para o diagnóstico."; }
+  }, 20000);
   const el = document.getElementById("cloudIndicTxt");
   if (!el) return;
   el.className = "cloud-line" + (state === "ok" ? " ok" : (state === "err" || state === "perm") ? " err" : "");
@@ -1483,6 +1491,48 @@ function closeModal(){
 document.getElementById("modalOverlay").addEventListener("click", e => {
   if (e.target.id === "modalOverlay") closeModal();
 });
+
+
+/* ---------------- diagnóstico de armazenamento / nuvem ----------------------- */
+async function showDiag(){
+  const rows = []; let total = 0, readErr = "";
+  try{
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i), n = (localStorage.getItem(k) || "").length;
+      total += k.length + n; rows.push([k, n]);
+    }
+  }catch(e){ readErr = e.name + ": " + e.message; }
+  rows.sort((a,b) => b[1] - a[1]);
+  let est = null; try{ est = await navigator.storage.estimate(); }catch(e){}
+  let t1 = "OK";
+  try{ localStorage.setItem("__vda_teste", "x".repeat(1024)); localStorage.removeItem("__vda_teste"); }
+  catch(e){ t1 = "FALHOU — " + e.name; }
+  const dbKB = Math.round(JSON.stringify(db).length / 1024);
+  let t2 = "OK";
+  try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); }catch(e){ t2 = "FALHOU — " + e.name; }
+  const kb = n => (n / 1024).toFixed(1).replace(".", ",") + " KB";
+  const cl = document.getElementById("cloudIndicTxt");
+  const mine = k => /^vda63_/.test(k);
+  openModal(`<h3 style="margin:0 0 10px">Diagnóstico de armazenamento</h3>
+    <div style="font-size:13px;line-height:1.6">
+    <div><strong>Teste de escrita (1 KB):</strong> ${t1}</div>
+    <div><strong>Gravar a base deste app (${dbKB} KB):</strong> ${t2}</div>
+    <div><strong>localStorage deste domínio:</strong> ~${kb(total)} em ${rows.length} chave(s)${readErr ? " — erro de leitura: " + escapeHtml(readErr) : ""}</div>
+    ${est ? `<div><strong>Cota do navegador (total):</strong> ${kb(est.usage || 0)} usados de ${kb(est.quota || 0)}</div>` : ""}
+    <div><strong>Nuvem:</strong> ${escapeHtml(cl ? cl.textContent : "—")}</div>
+    <div class="hint" style="margin-top:6px">O localStorage tem limite de ~5 MB por domínio, dividido entre TODOS os apps hospedados em ${escapeHtml(location.host)}.</div>
+    <div style="max-height:200px;overflow:auto;margin:10px 0;border:1px solid var(--border);border-radius:8px">
+      <table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Chave</th><th>Tamanho</th></tr></thead><tbody>
+      ${rows.map(([k,n]) => `<tr><td>${escapeHtml(k)}${mine(k) ? " <span class='tag'>este app</span>" : ""}</td><td>${kb(n)}</td></tr>`).join("") || "<tr><td colspan=2>Nenhuma chave.</td></tr>"}
+      </tbody></table></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" id="dgSave">💾 Tentar salvar agora</button>
+      <button class="btn" id="dgExport">⬇ Exportar backup JSON</button>
+      <button class="btn" id="dgClose">Fechar</button></div></div>`);
+  document.getElementById("dgSave").addEventListener("click", () => { saveDb(); showDiag(); });
+  document.getElementById("dgExport").addEventListener("click", exportDbJSON);
+  document.getElementById("dgClose").addEventListener("click", closeModal);
+}
 
 /* -------- duplicar auditoria / reassegurar follow-up ---------------------- */
 function duplicateDialog(id){
@@ -2674,6 +2724,9 @@ function wireEvents(){
     if (e.target.files && e.target.files[0]) importFile(e.target.files[0]);
     e.target.value = "";
   });
+  const ind = document.getElementById("saveIndic");
+  ind.style.cursor = "pointer"; ind.title = "Clique para ver o diagnóstico de armazenamento e nuvem";
+  ind.addEventListener("click", e => { if (!e.target.closest("button")) showDiag(); });
   document.getElementById("btnImportXlsx").addEventListener("click", () => document.getElementById("fileImportXlsx").click());
   document.getElementById("fileImportXlsx").addEventListener("change", e => {
     if (e.target.files && e.target.files[0]) importXlsxFile(e.target.files[0]);
