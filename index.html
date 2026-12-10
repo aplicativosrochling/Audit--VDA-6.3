@@ -236,15 +236,16 @@ table.tbl td .row-actions{display:flex;gap:4px;white-space:nowrap}
 .progress{height:8px;background:var(--na-bg);border-radius:6px;overflow:hidden;margin-top:7px}
 .progress i{display:block;height:100%;background:var(--accent);border-radius:6px}
 .chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.chart-grid > .panel{min-width:0}
+.chart-grid > .panel{min-width:0;overflow:hidden}
 .filter-select{min-width:0;max-width:100%}
 .filter-select select{max-width:min(420px,62vw)}
 .filter-select input[type="date"]{width:auto;flex:1 1 100px;min-width:88px;max-width:160px}
 @media (max-width:1020px){.chart-grid{grid-template-columns:1fr}}
 .chart-wrap{padding:14px 16px}
 .chart-wrap h3{margin:0 0 10px;font-size:14px}
-.chart-wrap canvas{width:100%;height:300px;display:block}
-.chart-wrap canvas.tall{height:330px}
+.chart-box{position:relative;width:100%;height:300px;min-width:0;overflow:hidden}
+.chart-box.tall{height:330px}
+.chart-wrap canvas{display:block;width:100%;height:100%}
 .alert-box{border:1px solid var(--bad);background:var(--bad-bg);border-radius:var(--radius);padding:12px 16px;margin-bottom:14px;font-size:13.5px}
 .alert-box.warn{border-color:var(--warn);background:var(--warn-bg)}
 .alert-box h3{margin:0 0 6px;font-size:14px;color:var(--bad);display:flex;align-items:center;gap:8px}
@@ -335,7 +336,7 @@ table.act-tbl .nc-cell{max-width:280px}
   .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
   .toolbar{padding:11px 12px}
   .filter-select select{min-width:96px}
-  .chart-wrap canvas{height:260px}
+  .chart-box,.chart-box.tall{height:260px}
 }
 @media (max-width:480px){
   .mobile-topbar .mt-title{font-size:13px}
@@ -477,19 +478,19 @@ table.act-tbl .nc-cell{max-width:280px}
         <div class="chart-grid">
           <div class="panel chart-wrap">
             <h3>Grau de atendimento por elemento — linhas de referência 70 / 80 / 90%</h3>
-            <canvas id="chartElems"></canvas>
+            <div class="chart-box"><canvas id="chartElems"></canvas></div>
           </div>
           <div class="panel chart-wrap">
             <h3>Distribuição das notas</h3>
-            <canvas id="chartDist"></canvas>
+            <div class="chart-box"><canvas id="chartDist"></canvas></div>
           </div>
           <div class="panel chart-wrap">
             <h3>Comparativo de estações (radar — P6.1 a P6.6)</h3>
-            <canvas id="chartRadar" class="tall"></canvas>
+            <div class="chart-box tall"><canvas id="chartRadar"></canvas></div>
           </div>
           <div class="panel chart-wrap">
             <h3>Evolução histórica entre auditorias</h3>
-            <canvas id="chartEvo" class="tall"></canvas>
+            <div class="chart-box tall"><canvas id="chartEvo"></canvas></div>
           </div>
         </div>
       </div>
@@ -1123,7 +1124,7 @@ function findingsOf(audit, m){
                     (it.star && v !== null && v < 10) ||
                     (a.nc && a.nc.trim() !== "");
     if (!flagged) return;
-    const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+    const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída" && a.actStatus !== "Implementada";
     out.push({ key: ansKey(it.q.c, it.stId), q: it.q, stId: it.stId, star: it.star,
       score: a.score, v, ans: a, late });
   };
@@ -1151,16 +1152,22 @@ function markDirty(){
   saveTimer = setTimeout(saveDb, 350);
 }
 function saveDb(){
+  const ind = document.getElementById("saveIndic"), txt = document.getElementById("saveIndicTxt");
+  ind.classList.remove("saving");
   try{
     localStorage.setItem(DB_KEY, JSON.stringify(db));
     const t = new Date();
-    document.getElementById("saveIndic").classList.remove("saving");
-    document.getElementById("saveIndicTxt").textContent =
-      "Salvo " + String(t.getHours()).padStart(2,"0") + ":" + String(t.getMinutes()).padStart(2,"0") + ":" + String(t.getSeconds()).padStart(2,"0");
-    flushCloud();                     // espelha as alterações no Firestore (quando conectado)
+    txt.textContent = "Salvo " + String(t.getHours()).padStart(2,"0") + ":" + String(t.getMinutes()).padStart(2,"0") + ":" + String(t.getSeconds()).padStart(2,"0");
+    txt.title = "";
   }catch(e){
-    document.getElementById("saveIndicTxt").textContent = "Erro ao salvar";
+    /* falha no armazenamento local (ex.: cota de 5 MB do navegador, compartilhada por todos os apps do mesmo domínio) */
+    console.error("VDA63 — falha ao gravar no localStorage:", e);
+    const quota = /quota/i.test(String(e && (e.name + " " + e.message)));
+    txt.textContent = quota ? "Armazenamento local cheio" : "Erro ao salvar (local)";
+    txt.title = String(e && e.message || e) + " — base: " + Math.round(JSON.stringify(db).length/1024) + " KB. Os dados continuam na tela e seguem para a nuvem; exporte um backup JSON.";
   }
+  try{ flushCloud(); }                 // a nuvem é tentada mesmo que o armazenamento local falhe
+  catch(e){ console.error("VDA63 — falha ao sincronizar:", e); setCloud("err"); }
 }
 function loadDb(){
   try{
@@ -1382,6 +1389,7 @@ function filteredAudits(){
 }
 
 function renderCentral(){
+  updateSidebarCounts();                 // mantém os contadores do menu sempre corretos (importar, duplicar, excluir)
   const rows = filteredAudits();
   document.getElementById("sbCountAudits").textContent = db.audits.length;
 
@@ -1657,7 +1665,7 @@ function qCardHtml(audit, q, stId){
   const riskSel = RISK_OPTIONS.map(r => `<option value="${r}" ${a.risk === r ? "selected" : ""}>${r || "— selecione —"}</option>`).join("");
   const actSel  = ACT_OPTIONS.map(r => `<option value="${r}" ${a.actStatus === r ? "selected" : ""}>${r || "— status da ação —"}</option>`).join("");
   const starOn = a.star === null ? !!q.star : !!a.star;
-  const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+  const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída" && a.actStatus !== "Implementada";
   return `<article class="q-card ${scCls}" data-key="${key}">
     <div class="q-head">
       <span class="q-code">${q.c}</span>
@@ -1928,7 +1936,7 @@ function renderDash(){
       <div class="k-sub">achados: nota ≤ 6, ★ &lt; 10 ou NC registrada</div></div>` +
     `<div class="kpi ${st.late ? "low" : "ok"}">
       <div class="k-label">Ações Abertas / Vencidas</div>
-      <div class="k-value"><span>${st.open}</span><span style="color:var(--bad)">${st.late ? "· " + st.late + " vencidas" : ""}</span></div>
+      <div class="k-value"><span>${st.open}</span><span style="color:var(--bad)">${st.late ? " · " + st.late + " vencida(s)" : ""}</span></div>
       <div class="k-sub">${st.done} concluída(s)</div></div>`;
 
   /* ---- alerta de rebaixamento ---- */
@@ -2001,7 +2009,7 @@ function buildCharts(audit, m){
     label: st.name,
     data: SUB_ORDER.map(s => {
       const d = m.byStation[st.id] && m.byStation[st.id].subs[s].deg;
-      return d === null ? 0 : Math.round(d * 10) / 10;
+      return (d === null || d === undefined) ? null : Math.round(d * 10) / 10;
     }),
     borderColor: palette[i % palette.length],
     backgroundColor: palette[i % palette.length] + "33",
@@ -2023,10 +2031,10 @@ function buildCharts(audit, m){
   if (withEg.length >= 2){
     const lbls = withEg.map(x => (x.a.meta.empresa || "(sem nome)").slice(0,22) + " · " + (fmtDateBR(x.a.meta.data) || "s/ data"));
     const mk = (k, color, dash) => ({ label:k,
-      data: withEg.map(x => Math.round(x.mm.deg[k] * 10) / 10),
+      data: withEg.map(x => x.mm.deg[k] === null ? null : Math.round(x.mm.deg[k] * 10) / 10),
       borderColor: color, backgroundColor: color + "22",
       borderDash: dash ? [6,4] : undefined, borderWidth: k === "EG" ? 3 : 1.6,
-      pointRadius: 3, tension: .3, fill: false });
+      pointRadius: 3, tension: .3, fill: false, spanGaps: true });
     charts.evo = new Chart(cvV, {
       type: "line",
       data: { labels: lbls, datasets: [mk("EG", C.accent, false), mk("P5", C.good, true), mk("P6", C.warn, true), mk("P7", "#7c3aed", true)] },
@@ -2376,7 +2384,7 @@ function importFile(file){
                audits: obj.audits };
         db.audits.forEach(a => dirtyIds.add(a.id));   // base importada sobe para a nuvem
         currentAuditId = db.audits.length ? db.audits[0].id : null;
-        saveDb(); renderCentral(); switchView("central");
+        saveDb(); renderCentral(); updateSidebarCounts(); switchView("central");
         toast("Base importada com sucesso.");
         return;
       }
@@ -2388,7 +2396,7 @@ function importFile(file){
       a.answers = audit.answers || {};
       dirtyIds.add(a.id);                              // auditoria importada sobe para a nuvem
       currentAuditId = a.id;
-      markDirty(); renderCentral(); switchView("central");
+      markDirty(); renderCentral(); updateSidebarCounts(); switchView("central");
       toast("Auditoria importada e adicionada à base.");
     }catch(e){
       alert("Arquivo inválido: não é um backup VDA 6.3 válido.");
@@ -2544,7 +2552,7 @@ function importXlsxFile(file){
       a.answers = res.answers;
       dirtyIds.add(a.id);
       currentAuditId = a.id;
-      markDirty(); renderCentral(); switchView("central");
+      markDirty(); renderCentral(); updateSidebarCounts(); switchView("central");
       toast(`Planilha importada: ${r.imported} respostas, ${r.actions} ações.`);
     }catch(e){
       console.error(e);
@@ -2749,7 +2757,7 @@ function wireEvents(){
     /* badge “Atrasada” reage ao prazo */
     if (f === "due"){
       const a = getAns(audit, key.split("@")[0], key.includes("@") ? key.split("@")[1] : null);
-      const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída";
+      const late = a.due && a.due < todayISO() && a.actStatus !== "Concluída" && a.actStatus !== "Implementada";
       let tag = card.querySelector(".tag-red");
       if (late && !tag){ tag = document.createElement("span"); tag.className = "tag tag-red"; tag.title = "Prazo vencido e ação não concluída"; card.querySelector(".q-head").insertBefore(tag, card.querySelector(".score-badge")); }
       if (tag) tag.textContent = "Atrasada";
