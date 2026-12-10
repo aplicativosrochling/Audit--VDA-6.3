@@ -441,7 +441,7 @@ table.act-tbl .nc-cell{max-width:280px}
             <option value="8">8</option><option value="10">10</option><option value="na">N/A</option></select></div>
           <span class="hint" style="flex:1;text-align:right" id="eProgress"></span>
           <div class="actions">
-            <button class="btn btn-primary" id="btnSaveAudit" title="Salvar esta auditoria no navegador (localStorage)">💾 Salvar Auditoria</button>
+            <button class="btn btn-primary" id="btnSaveAudit" title="Salvar esta auditoria no navegador (IndexedDB)">💾 Salvar Auditoria</button>
             <span class="format-sel hint">Decimal:
               <select id="selDecimal" style="width:auto;padding:4px 8px">
                 <option value="0">0%</option><option value="0,0">0,0%</option><option value="0,00">0,00%</option>
@@ -1151,23 +1151,55 @@ function markDirty(){
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveDb, 350);
 }
+
+/* ---------------- IndexedDB: armazenamento primário -------------------------
+   O localStorage tem cota de ~5 MB por DOMÍNIO (compartilhada por todos os apps
+   em *.github.io) e pode estar cheio. O IndexedDB tem cota de centenas de MB/GB.
+   O localStorage continua sendo gravado como espelho "melhor esforço".          */
+const IDB = {
+  db: null,
+  open(){
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error("IndexedDB indisponível neste navegador"));
+      const r = indexedDB.open("vda63_manager", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error || new Error("falha ao abrir IndexedDB"));
+      r.onblocked = () => rej(new Error("IndexedDB bloqueado"));
+    });
+  },
+  async conn(){ if (!this.db) this.db = await this.open(); return this.db; },
+  async get(k){
+    const d = await this.conn();
+    return new Promise((res, rej) => { const q = d.transaction("kv").objectStore("kv").get(k);
+      q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  },
+  async set(k, v){
+    const d = await this.conn();
+    return new Promise((res, rej) => { const tx = d.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k);
+      tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error("transação abortada")); });
+  }
+};
+
 function saveDb(){
   const ind = document.getElementById("saveIndic"), txt = document.getElementById("saveIndicTxt");
-  ind.classList.remove("saving");
-  try{
-    localStorage.setItem(DB_KEY, JSON.stringify(db));
-    const t = new Date();
-    txt.textContent = "Salvo " + String(t.getHours()).padStart(2,"0") + ":" + String(t.getMinutes()).padStart(2,"0") + ":" + String(t.getSeconds()).padStart(2,"0");
-    txt.title = "";
-  }catch(e){
-    /* falha no armazenamento local (ex.: cota de 5 MB do navegador, compartilhada por todos os apps do mesmo domínio) */
-    console.error("VDA63 — falha ao gravar no localStorage:", e);
-    const quota = /quota/i.test(String(e && (e.name + " " + e.message)));
-    txt.textContent = quota ? "Armazenamento local cheio" : "Erro ao salvar (local)";
-    txt.title = String(e && e.message || e) + " — base: " + Math.round(JSON.stringify(db).length/1024) + " KB. Os dados continuam na tela e seguem para a nuvem; exporte um backup JSON.";
-  }
+  let json;
+  try{ json = JSON.stringify(db); }catch(e){ console.error(e); txt.textContent = "Erro ao salvar"; return; }
+  let localErr = null;
+  try{ localStorage.setItem(DB_KEY, json); }catch(e){ localErr = e; }       // espelho opcional
+  const stamp = () => { const t = new Date(); return String(t.getHours()).padStart(2,"0") + ":" + String(t.getMinutes()).padStart(2,"0") + ":" + String(t.getSeconds()).padStart(2,"0"); };
+  IDB.set(DB_KEY, json).then(() => {
+    ind.classList.remove("saving");
+    txt.textContent = "Salvo " + stamp();
+    txt.title = localErr ? "Gravado no IndexedDB. O localStorage do domínio está cheio (espelho ignorado)." : "";
+  }).catch(e => {
+    ind.classList.remove("saving");
+    console.error("VDA63 — falha no IndexedDB:", e);
+    if (!localErr){ txt.textContent = "Salvo " + stamp(); txt.title = "IndexedDB indisponível; gravado no localStorage."; }
+    else { txt.textContent = "Erro ao salvar (sem armazenamento)"; txt.title = "IndexedDB: " + (e && e.message || e) + " · localStorage: " + localErr.name + ". Exporte um backup JSON."; }
+  });
   try{ flushCloud(); }                 // a nuvem é tentada mesmo que o armazenamento local falhe
-  catch(e){ console.error("VDA63 — falha ao sincronizar:", e); setCloud("err"); }
+  catch(e){ console.error("VDA63 — falha ao sincronizar:", e); setCloud("err", e && (e.code || e.message)); }
 }
 function loadDb(){
   try{
@@ -1239,7 +1271,8 @@ function setCloud(state, detail){
   else if (state === "sync")      el.textContent = "Nuvem: sincronizando…";
   else if (state === "perm"){     el.textContent = "Nuvem: acesso negado — verifique as regras do Firestore";
                                   el.title = "No console Firebase, crie o Firestore em modo de teste ou publique regras que liberem as coleções vda63_audits e vda63_settings."; }
-  else if (state === "err")       el.textContent = "Nuvem: erro — salvo apenas neste navegador";
+  else if (state === "err"){      el.textContent = "Nuvem: erro" + (detail ? " (" + detail + ")" : "") + " — salvo apenas neste navegador";
+                                  el.title = "Detalhe técnico: " + (detail || "—") + ". Abra o console do navegador (F12) para a mensagem completa."; }
   else                            el.textContent = "Nuvem: offline — salvo apenas neste navegador";
 }
 
@@ -1284,7 +1317,7 @@ function flushCloud(){
     .catch(err => {
       console.warn("Firestore push:", err);
       const code = String((err && err.code) || "");
-      setCloud(code.indexOf("permission") >= 0 ? "perm" : "err");
+      setCloud(code.indexOf("permission") >= 0 ? "perm" : "err", code || String(err && err.message || err).slice(0,60));
     });
 }
 
@@ -1333,7 +1366,7 @@ async function cloudPull(){
     /* pull falhou (ex.: Firestore sem regras liberadas): mantém TODAS as auditorias
        locais marcadas para subir automaticamente assim que a nuvem ficar disponível */
     db.audits.forEach(a => dirtyIds.add(a.id));
-    setCloud(code.indexOf("permission") >= 0 ? "perm" : "err");
+    setCloud(code.indexOf("permission") >= 0 ? "perm" : "err", code || String(err && err.message || err).slice(0,60));
   }
 }
 
@@ -1441,9 +1474,9 @@ function renderCentral(){
       <tbody>${trs}</tbody></table>`;
   }
 
-  const kb = Math.round((localStorage.getItem(DB_KEY) || "").length / 1024);
+  const kb = Math.round(JSON.stringify(db).length / 1024);
   document.getElementById("centralFoot").innerHTML =
-    `<strong>${db.audits.length}</strong> auditoria(s) na base local (~${kb} KB em localStorage). ` +
+    `<strong>${db.audits.length}</strong> auditoria(s) na base local (~${kb} KB, gravada no IndexedDB do navegador). ` +
     `Filtros: texto livre, classificação A/B/C/Rebaixada, status e intervalo de datas. ` +
     `“⧉” duplica a auditoria ou cria um follow-up para reassegurar as ações; “⇄” abre o comparativo de evolução.`;
 }
@@ -1509,21 +1542,24 @@ async function showDiag(){
   catch(e){ t1 = "FALHOU — " + e.name; }
   const dbKB = Math.round(JSON.stringify(db).length / 1024);
   let t2 = "OK";
-  try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); }catch(e){ t2 = "FALHOU — " + e.name; }
+  try{ await IDB.set(DB_KEY, JSON.stringify(db)); }catch(e){ t2 = "FALHOU — " + (e && e.name || e); }
+  let t3 = "OK";
+  try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); }catch(e){ t3 = "cheio (" + e.name + ") — ignorado, o IndexedDB é o armazenamento principal"; }
   const kb = n => (n / 1024).toFixed(1).replace(".", ",") + " KB";
   const cl = document.getElementById("cloudIndicTxt");
   const mine = k => /^vda63_/.test(k);
   openModal(`<h3 style="margin:0 0 10px">Diagnóstico de armazenamento</h3>
     <div style="font-size:13px;line-height:1.6">
     <div><strong>Teste de escrita (1 KB):</strong> ${t1}</div>
-    <div><strong>Gravar a base deste app (${dbKB} KB):</strong> ${t2}</div>
+    <div><strong>Gravar a base deste app no IndexedDB (${dbKB} KB):</strong> ${t2}</div>
+    <div><strong>Espelho em localStorage:</strong> ${t3}</div>
     <div><strong>localStorage deste domínio:</strong> ~${kb(total)} em ${rows.length} chave(s)${readErr ? " — erro de leitura: " + escapeHtml(readErr) : ""}</div>
     ${est ? `<div><strong>Cota do navegador (total):</strong> ${kb(est.usage || 0)} usados de ${kb(est.quota || 0)}</div>` : ""}
     <div><strong>Nuvem:</strong> ${escapeHtml(cl ? cl.textContent : "—")}</div>
     <div class="hint" style="margin-top:6px">O localStorage tem limite de ~5 MB por domínio, dividido entre TODOS os apps hospedados em ${escapeHtml(location.host)}.</div>
     <div style="max-height:200px;overflow:auto;margin:10px 0;border:1px solid var(--border);border-radius:8px">
-      <table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Chave</th><th>Tamanho</th></tr></thead><tbody>
-      ${rows.map(([k,n]) => `<tr><td>${escapeHtml(k)}${mine(k) ? " <span class='tag'>este app</span>" : ""}</td><td>${kb(n)}</td></tr>`).join("") || "<tr><td colspan=2>Nenhuma chave.</td></tr>"}
+      <table class="tbl" style="width:100%;font-size:12px;table-layout:fixed"><thead><tr><th>Chave</th><th style="width:90px">Tamanho</th></tr></thead><tbody>
+      ${rows.map(([k,n]) => `<tr><td style="word-break:break-all">${escapeHtml(k)}${mine(k) ? " <span class='tag'>este app</span>" : ""}</td><td>${kb(n)}</td></tr>`).join("") || "<tr><td colspan=2>Nenhuma chave.</td></tr>"}
       </tbody></table></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-primary" id="dgSave">💾 Tentar salvar agora</button>
@@ -2824,7 +2860,7 @@ function wireEvents(){
     clearTimeout(saveTimer);
     saveDb();
     toast(CLOUD.ready ? "💾 Auditoria salva — sincronização com a nuvem em andamento."
-                      : "💾 Auditoria salva neste navegador (localStorage).");
+                      : "💾 Auditoria salva neste navegador.");
   });
   document.getElementById("selDecimal").addEventListener("change", e => {
     db.settings.decimalMode = e.target.value; markDirty();
@@ -2861,8 +2897,18 @@ function wireEvents(){
   });
 }
 
-function init(){
-  loadDb();
+async function init(){
+  loadDb();                                   // espelho em localStorage (se existir)
+  try{                                        // IndexedDB é a fonte primária
+    const raw = await IDB.get(DB_KEY);
+    if (raw){
+      const obj = JSON.parse(raw);
+      if (obj && Array.isArray(obj.audits)){
+        db = { version:2, seq: obj.seq || obj.audits.length + 1, audits: obj.audits,
+               settings: Object.assign({ theme:"light", decimalMode:"0,0", includeFullChecklist:true }, obj.settings || {}) };
+      }
+    }
+  }catch(e){ console.warn("IndexedDB indisponível:", e); }
   /* restaura o contexto da última auditoria aberta */
   if (db.settings.lastAuditId && getAudit(db.settings.lastAuditId)) currentAuditId = db.settings.lastAuditId;
   /* tema persistido (global ou base) */
