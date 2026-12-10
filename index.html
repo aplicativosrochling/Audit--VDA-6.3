@@ -1281,7 +1281,11 @@ function initCloud(){
   try{
     CLOUD.app = firebase.initializeApp(FIREBASE_CONFIG);
     CLOUD.db  = firebase.firestore();
-    CLOUD.db.enablePersistence({ synchronizeTabs:true }).catch(()=>{});   // cache offline do SDK
+    /* Sem enablePersistence: com synchronizeTabs o SDK grava chaves "firestore_zombie_*" no localStorage
+       do domínio — que está cheio e compartilhado com outros apps Firebase — e isso causava
+       "INTERNAL ASSERTION FAILED: Unexpected state". A base local já fica no IndexedDB do app
+       e as pendências (dirtyIds) são reenviadas a cada salvamento. */
+    try{ CLOUD.db.settings({ ignoreUndefinedProperties:true }); }catch(e){}
     CLOUD.ready = true;
     setCloud("sync");
     cloudPull();
